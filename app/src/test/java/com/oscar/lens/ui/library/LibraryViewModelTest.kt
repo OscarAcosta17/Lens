@@ -110,4 +110,29 @@ class LibraryViewModelTest {
         assertThat(viewModel.uiState.value.trashedCount).isEqualTo(0)
         job.cancel()
     }
+
+    @Test
+    fun `multi-select allows bulk move and bulk trash`() = runTest {
+        val job = launch(testDispatcher) { viewModel.uiState.collect() }
+
+        viewModel.startSelection("d1")
+        assertThat(viewModel.uiState.value.isSelectionMode).isTrue()
+        assertThat(viewModel.uiState.value.selectedDocumentIds).containsExactly("d1")
+
+        viewModel.toggleDocumentSelection("d2")
+        assertThat(viewModel.uiState.value.selectedDocumentIds).containsExactly("d1", "d2")
+
+        viewModel.moveSelectedToFolder("f1")
+        assertThat(viewModel.uiState.value.isSelectionMode).isFalse()
+        assertThat(viewModel.uiState.value.documents.all { it.folderId == "f1" }).isTrue()
+
+        viewModel.selectAllVisible()
+        assertThat(viewModel.uiState.value.selectedDocumentIds).containsExactly("d1", "d2")
+
+        viewModel.moveSelectedToTrash()
+        assertThat(viewModel.uiState.value.documents).isEmpty()
+        assertThat(viewModel.uiState.value.trashedCount).isEqualTo(2)
+        assertThat(viewModel.uiState.value.isSelectionMode).isFalse()
+        job.cancel()
+    }
 }

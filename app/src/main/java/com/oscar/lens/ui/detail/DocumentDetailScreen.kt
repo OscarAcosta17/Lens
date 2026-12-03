@@ -3,6 +3,7 @@ package com.oscar.lens.ui.detail
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -211,15 +214,48 @@ fun DocumentDetailScreen(
                 },
             )
         },
-        floatingActionButton = {
-            val mode = detail?.captureMode ?: CaptureMode.DOCUMENT
-            FloatingActionButton(
-                onClick = {
-                    viewModel.prepareAddFromCamera(mode)
-                    onAddPageFromCamera()
-                },
-            ) {
-                Icon(Icons.Outlined.AddAPhoto, contentDescription = "Añadir página con cámara")
+        bottomBar = {
+            if (detail != null) {
+                BottomAppBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    actions = {
+                        TextButton(
+                            onClick = { viewModel.savePdfToDownloads() },
+                            enabled = !isExporting,
+                        ) {
+                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("PDF")
+                        }
+                        TextButton(
+                            onClick = { showExportSheet = true },
+                            enabled = !isExporting,
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Compartir")
+                        }
+                        TextButton(
+                            onClick = { viewModel.uploadToDrive(onRequireDriveSetup = onOpenSettings) },
+                            enabled = !isExporting,
+                        ) {
+                            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Drive")
+                        }
+                    },
+                    floatingActionButton = {
+                        val mode = detail?.captureMode ?: CaptureMode.DOCUMENT
+                        FloatingActionButton(
+                            onClick = {
+                                viewModel.prepareAddFromCamera(mode)
+                                onAddPageFromCamera()
+                            },
+                        ) {
+                            Icon(Icons.Outlined.AddAPhoto, contentDescription = "Añadir página con cámara")
+                        }
+                    },
+                )
             }
         },
     ) { innerPadding ->
@@ -274,7 +310,12 @@ fun DocumentDetailScreen(
                 }
 
                 itemsIndexed(doc.pages, key = { _, page -> page.id }) { index, page ->
-                    Card(shape = RoundedCornerShape(16.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        tonalElevation = 1.dp,
+                    ) {
                         Column {
                             val pageCacheKey = "${page.id}_${page.updatedAt}"
                             val pageImageRequest = remember(page.renderedPath, pageCacheKey) {
@@ -290,7 +331,7 @@ fun DocumentDetailScreen(
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                                     .pointerInput(page.id) {
                                         awaitPointerEventScope {
                                             while (true) {
@@ -314,6 +355,7 @@ fun DocumentDetailScreen(
                                     Text(
                                         text = "Página ${index + 1}",
                                         style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = "Filtro: ${page.recipe.filterType.displayName}",

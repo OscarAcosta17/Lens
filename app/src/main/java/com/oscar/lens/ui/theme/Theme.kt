@@ -11,45 +11,51 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val FallbackLightColorScheme = lightColorScheme(
-    primary = Color(0xFF1A73E8),
+    primary = Color(0xFF0D9488),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF041E49),
-    secondary = Color(0xFF445E91),
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF042F2E),
+    secondary = Color(0xFF475569),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD8E2FF),
-    onSecondaryContainer = Color(0xFF001A41),
-    background = Color(0xFFF8F9FC),
-    onBackground = Color(0xFF1A1C20),
+    secondaryContainer = Color(0xFFE2E8F0),
+    onSecondaryContainer = Color(0xFF0F172A),
+    background = Color(0xFFF6F8FA),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A1C20),
-    surfaceVariant = Color(0xFFE1E6F0),
-    onSurfaceVariant = Color(0xFF44474F),
+    onSurface = Color(0xFF0F172A),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFEBEFF5),
+    surfaceVariant = Color(0xFFE2E8F0),
+    onSurfaceVariant = Color(0xFF475569),
+    outlineVariant = Color(0xFFCBD5E1),
 )
 
 private val FallbackDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFA8C7FA),
-    onPrimary = Color(0xFF062E6F),
-    primaryContainer = Color(0xFF0842A0),
-    onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary = Color(0xFFB4C5FF),
-    onSecondary = Color(0xFF162E5C),
-    secondaryContainer = Color(0xFF2C4476),
-    onSecondaryContainer = Color(0xFFD8E2FF),
-    background = Color(0xFF0F1218),
-    onBackground = Color(0xFFE3E5EA),
-    surface = Color(0xFF161A22),
-    onSurface = Color(0xFFE3E5EA),
-    surfaceVariant = Color(0xFF262B36),
-    onSurfaceVariant = Color(0xFFC4C6D0),
+    primary = Color(0xFF2DD4BF),
+    onPrimary = Color(0xFF042F2E),
+    primaryContainer = Color(0xFF115E59),
+    onPrimaryContainer = Color(0xFFCCFBF1),
+    secondary = Color(0xFF94A3B8),
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFF1E293B),
+    onSecondaryContainer = Color(0xFFE2E8F0),
+    background = Color(0xFF0B0F14),
+    onBackground = Color(0xFFE2E8F0),
+    surface = Color(0xFF11161D),
+    onSurface = Color(0xFFE2E8F0),
+    surfaceContainerLow = Color(0xFF151B24),
+    surfaceContainerHigh = Color(0xFF1E2633),
+    surfaceVariant = Color(0xFF242D3C),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFF2A3444),
 )
 
 object LensColors {
     val CameraSurface = Color(0xFF0D0F14)
     val CameraControlsScrim = Color(0xB30D0F14)
-    val QuadLiveStroke = Color(0xFF34D399)
-    val QuadLiveFill = Color(0x3334D399)
-    val CropHandle = Color(0xFF38BDF8)
+    val QuadLiveStroke = Color(0xFF2DD4BF)
+    val QuadLiveFill = Color(0x3314B8A6)
+    val CropHandle = Color(0xFF2DD4BF)
     val FocusRing = Color(0xFFFACC15)
 }
 

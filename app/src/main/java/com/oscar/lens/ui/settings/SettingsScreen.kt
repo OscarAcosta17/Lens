@@ -4,7 +4,9 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -27,7 +31,6 @@ import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -35,11 +38,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,7 +56,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -109,7 +116,7 @@ fun SettingsScreen(
         ) {
             item {
                 SectionHeader("Seguridad y Privacidad")
-                Card {
+                SettingsGroupCard {
                     Column {
                         ToggleRow(
                             icon = Icons.Outlined.Fingerprint,
@@ -123,7 +130,7 @@ fun SettingsScreen(
                             enabled = viewModel.canUseBiometrics || settings.biometricLockEnabled,
                             onCheckedChange = viewModel::setBiometricLock,
                         )
-                        HorizontalDivider()
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         ToggleRow(
                             icon = Icons.Outlined.ScreenshotMonitor,
                             title = "Bloquear capturas de pantalla",
@@ -137,22 +144,18 @@ fun SettingsScreen(
 
             item {
                 SectionHeader("Google Drive (Permiso mínimo drive.file)")
-                Card {
+                SettingsGroupCard {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = {
-                                Icon(
-                                    imageVector = if (settings.driveConnected) {
+                                TintedIconBadge(
+                                    icon = if (settings.driveConnected) {
                                         Icons.Outlined.CloudDone
                                     } else {
                                         Icons.Outlined.CloudOff
                                     },
-                                    contentDescription = null,
-                                    tint = if (settings.driveConnected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    active = settings.driveConnected,
                                 )
                             },
                             headlineContent = {
@@ -175,7 +178,7 @@ fun SettingsScreen(
                         )
 
                         if (settings.driveConnected) {
-                            HorizontalDivider()
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             ToggleRow(
                                 icon = Icons.Outlined.CloudSync,
                                 title = "Subida automática al guardar",
@@ -183,7 +186,7 @@ fun SettingsScreen(
                                 checked = settings.driveAutoSyncEnabled,
                                 onCheckedChange = viewModel::setDriveAutoSync,
                             )
-                            HorizontalDivider()
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             ToggleRow(
                                 icon = Icons.Outlined.CloudSync,
                                 title = "Solo con Wi-Fi",
@@ -191,7 +194,7 @@ fun SettingsScreen(
                                 checked = settings.driveWifiOnly,
                                 onCheckedChange = viewModel::setDriveWifiOnly,
                             )
-                            HorizontalDivider()
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -209,10 +212,11 @@ fun SettingsScreen(
 
             item {
                 SectionHeader("Almacenamiento Temporal")
-                Card {
+                SettingsGroupCard {
                     ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = {
-                            Icon(Icons.Outlined.CleaningServices, contentDescription = null)
+                            TintedIconBadge(icon = Icons.Outlined.CleaningServices, active = false)
                         },
                         headlineContent = { Text("Caché de exportaciones y APKs") },
                         supportingContent = { Text(formatBytes(extras.cacheBytes)) },
@@ -230,7 +234,7 @@ fun SettingsScreen(
 
             item {
                 SectionHeader("Actualizaciones (GitHub Releases)")
-                Card {
+                SettingsGroupCard {
                     Column {
                         ToggleRow(
                             icon = Icons.Outlined.SystemUpdate,
@@ -239,8 +243,9 @@ fun SettingsScreen(
                             checked = settings.checkUpdatesOnLaunch,
                             onCheckedChange = viewModel::setCheckUpdatesOnLaunch,
                         )
-                        HorizontalDivider()
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             headlineContent = { Text("Versión instalada: ${viewModel.currentVersionLabel()}") },
                             supportingContent = {
                                 when (val st = extras.updateState) {
@@ -367,12 +372,54 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsGroupCard(content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+        content = content,
+    )
+}
+
+@Composable
+private fun TintedIconBadge(
+    icon: ImageVector,
+    active: Boolean = true,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (active) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = Modifier.size(40.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SectionHeader(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 6.dp, start = 4.dp),
+        modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
     )
 }
 
@@ -386,7 +433,8 @@ private fun ToggleRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     ListItem(
-        leadingContent = { Icon(icon, contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { TintedIconBadge(icon = icon, active = checked) },
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         trailingContent = {

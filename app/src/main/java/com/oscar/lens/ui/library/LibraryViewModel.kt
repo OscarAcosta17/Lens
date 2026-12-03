@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -40,7 +39,10 @@ data class LibraryUiState(
     val trashedCount: Int = 0,
     val isImporting: Boolean = false,
     val availableUpdateTag: String? = null,
-)
+    val selectedDocumentIds: Set<String> = emptySet(),
+) {
+    val isSelectionMode: Boolean get() = selectedDocumentIds.isNotEmpty()
+}
 
 class LibraryViewModel(
     private val repository: DocumentRepository,
@@ -54,6 +56,7 @@ class LibraryViewModel(
     private val selectedFolderId = MutableStateFlow<String?>(null)
     private val isImporting = MutableStateFlow(false)
     private val availableUpdateTag = MutableStateFlow<String?>(null)
+    private val selectedIds = MutableStateFlow<Set<String>>(emptySet())
 
     init {
         if (preferences != null) {
@@ -81,42 +84,36 @@ class LibraryViewModel(
             selectedFolderId,
             isImporting,
             availableUpdateTag,
-        ) { query, folderId, importing, updateTag ->
-            listOf(query, folderId, importing, updateTag)
+            selectedIds,
+        ) { query, folderId, importing, updateTag, selected ->
+            FilterParams(query, folderId, importing, updateTag, selected)
         },
-    ) { (docs, folders, trashed), filters ->
-        val query = filters[0] as String
-        val folderId = filters[1] as String?
-        val importing = filters[2] as Boolean
-        val updateTag = filters[3] as String?
-
-        val q = query.trim().lowercase()
+    ) { (docs, folders, trashed), params ->
+        val q = params.query.trim().lowercase()
         val filtered = docs.filter { doc ->
-            val matchesFolder = folderId == null || doc.folderId == folderId
+            val matchesFolder = params.folderId == null || doc.folderId == params.folderId
             val matchesQuery = q.isEmpty() ||
                 doc.title.lowercase().contains(q) ||
                 doc.tags.any { it.name.lowercase().contains(q) }
             matchesFolder && matchesQuery
         }
+        val visibleIds = filtered.mapTo(HashSet()) { it.id }
 
         LibraryUiState(
-            searchQuery = query,
-            selectedFolderId = folderId,
+            searchQuery = params.query,
+            selectedFolderId = params.folderId,
             documents = filtered,
             folders = folders,
             trashedCount = trashed.size,
-            isImporting = importing,
-            availableUpdateTag = updateTag,
+            isImporting = params.importing,
+            availableUpdateTag = params.updateTag,
+            selectedDocumentIds = params.selected.intersect(visibleIds),
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = LibraryUiState(),
     )
-
-    fun dismissUpdateBanner() {
-        availableUpdateTag.value = null
-    }
 
     val trashedDocuments: StateFlow<List<DocumentSummary>> = repository.observeTrashedDocuments()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -129,7 +126,52 @@ class LibraryViewModel(
         selectedFolderId.value = folderId
     }
 
-    fun createFolder(name: String, colorHex: String = "#1A73E8") {
+    fun startSelection(documentId: String) {
+        selectedIds.update { it + documentId }
+    }
+
+    fun toggleDocumentSelection(documentId: String) {
+        selectedIds.update { current ->
+            if (documentId in current) current - documentId else current + documentId
+        }
+    }
+
+    fun selectAllVisible() {
+        val visible = uiState.value.documents.mapTo(HashSet()) { it.id }
+        selectedIds.value = visible
+    }
+
+    fun clearSelection() {
+        selectedIds.value = emptySet()
+    }
+
+    fun moveSelectedToTrash() {
+        val ids = uiState.value.selectedDocumentIds.toList()
+        if (ids.isEmpty()) return
+        selectedIds.value = emptySet()
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.moveToTrash(id)
+            }
+        }
+    }
+
+    fun moveSelectedToFolder(folderId: String?) {
+        val ids = uiState.value.selectedDocumentIds.toList()
+        if (ids.isEmpty()) return
+        selectedIds.value = emptySet()
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.moveDocumentToFolder(id, folderId)
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        availableUpdateTag.value = null
+    }
+
+    fun createFolder(name: String, colorHex: String = "#0D9488") {
         viewModelScope.launch {
             repository.createFolder(name, colorHex)
         }
@@ -227,4 +269,12 @@ class LibraryViewModel(
             }
         }
     }
+
+    private data class FilterParams(
+        val query: String,
+        val folderId: String?,
+        val importing: Boolean,
+        val updateTag: String?,
+        val selected: Set<String>,
+    )
 }

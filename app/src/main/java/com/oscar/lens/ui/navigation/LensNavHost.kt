@@ -1,5 +1,7 @@
 package com.oscar.lens.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +61,10 @@ fun LensNavHost(
     NavHost(
         navController = navController,
         startDestination = LensRoutes.LIBRARY,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
     ) {
         composable(LensRoutes.LIBRARY) {
             val vm: LibraryViewModel = viewModel(
