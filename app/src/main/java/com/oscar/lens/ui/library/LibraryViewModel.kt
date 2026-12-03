@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.export.PdfQuality
 import com.oscar.lens.core.updater.GitHubUpdater
 import com.oscar.lens.core.updater.UpdateCheckResult
 import com.oscar.lens.core.vision.BitmapDecoder
@@ -230,14 +231,18 @@ class LibraryViewModel(
         batchStore.startNewBatch(targetDocumentId = null, mode = CaptureMode.DOCUMENT)
     }
 
-    fun shareDocumentPdf(context: Context, documentId: String) {
+    fun shareDocumentPdf(
+        context: Context,
+        documentId: String,
+        quality: PdfQuality = PdfQuality.NORMAL,
+    ) {
         val pdfExporter = exporter ?: return
         viewModelScope.launch {
             runCatching {
                 val doc = repository.getDocumentDetail(documentId) ?: return@launch
                 if (doc.pages.isEmpty()) return@launch
                 val uri = withContext(Dispatchers.IO) {
-                    pdfExporter.createSharePdfUri(doc)
+                    pdfExporter.createSharePdfUri(doc, quality)
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"

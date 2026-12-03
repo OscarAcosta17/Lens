@@ -88,6 +88,46 @@ class OpenCvPipelineInstrumentedTest {
         synthetic.recycle()
     }
 
+    @Test
+    fun multiStrategyDetectorFindsWhiteDocumentOverLightWoodDeskWithTextAndShadow() {
+        assertThat(OpenCvInitializer.ensureInitialized()).isTrue()
+
+        val deskBitmap = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(deskBitmap)
+        // Light warm wood desk background (harder for single Canny)
+        canvas.drawColor(Color.rgb(185, 155, 118))
+
+        val paperPaint = Paint().apply {
+            shader = LinearGradient(
+                140f,
+                160f,
+                760f,
+                1040f,
+                Color.rgb(252, 252, 250),
+                Color.rgb(228, 228, 224),
+                Shader.TileMode.CLAMP,
+            )
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(140f, 160f, 760f, 1040f, paperPaint)
+
+        val textPaint = Paint().apply {
+            color = Color.rgb(30, 30, 35)
+            strokeWidth = 7f
+        }
+        for (y in 260..900 step 90) {
+            canvas.drawLine(200f, y.toFloat(), 690f, y.toFloat(), textPaint)
+        }
+
+        val detector = OpenCvDocumentDetector()
+        val detected = detector.detect(deskBitmap)
+        assertThat(detected).isNotNull()
+        assertThat(QuadGeometry.isValidDocumentQuad(detected!!)).isTrue()
+        assertThat(QuadGeometry.normalizedArea(detected)).isAtLeast(0.40f)
+
+        deskBitmap.recycle()
+    }
+
     private fun luma(argb: Int): Int {
         val r = Color.red(argb)
         val g = Color.green(argb)

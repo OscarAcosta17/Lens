@@ -136,6 +136,37 @@ object QuadGeometry {
         return outW to outH
     }
 
+    fun normalizeRotation(degrees: Int): Int {
+        val mod = ((degrees % 360) + 360) % 360
+        return when (mod) {
+            90, 180, 270 -> mod
+            else -> 0
+        }
+    }
+
+    fun rotatePointClockwise(point: NormalizedPoint, rotationDegrees: Int): NormalizedPoint {
+        return when (normalizeRotation(rotationDegrees)) {
+            90 -> clampPoint(1f - point.y, point.x)
+            180 -> clampPoint(1f - point.x, 1f - point.y)
+            270 -> clampPoint(point.y, 1f - point.x)
+            else -> clampPoint(point.x, point.y)
+        }
+    }
+
+    fun unrotatePoint(point: NormalizedPoint, rotationDegrees: Int): NormalizedPoint {
+        val inverse = (360 - normalizeRotation(rotationDegrees)) % 360
+        return rotatePointClockwise(point, inverse)
+    }
+
+    fun rotateQuadForDisplay(quad: QuadPoints, rotationDegrees: Int): QuadPoints {
+        return QuadPoints(
+            topLeft = rotatePointClockwise(quad.topLeft, rotationDegrees),
+            topRight = rotatePointClockwise(quad.topRight, rotationDegrees),
+            bottomRight = rotatePointClockwise(quad.bottomRight, rotationDegrees),
+            bottomLeft = rotatePointClockwise(quad.bottomLeft, rotationDegrees),
+        )
+    }
+
     /**
      * Splits a two-page book spread quad vertically down the middle into (leftPage, rightPage).
      */

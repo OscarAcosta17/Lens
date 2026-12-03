@@ -7,7 +7,6 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.BuildConfig
-import com.oscar.lens.core.security.BiometricLockHelper
 import com.oscar.lens.core.security.SigningInfoHelper
 import com.oscar.lens.core.sync.DriveAuthManager
 import com.oscar.lens.core.sync.DriveAuthOutcome
@@ -67,9 +66,6 @@ class SettingsViewModel(
     private val _extras = MutableStateFlow(SettingsScreenExtras())
     val extras: StateFlow<SettingsScreenExtras> = _extras.asStateFlow()
 
-    val canUseBiometrics: Boolean
-        get() = BiometricLockHelper.canAuthenticate(appContext)
-
     val appPackageName: String
         get() = appContext.packageName
 
@@ -79,18 +75,6 @@ class SettingsViewModel(
 
     init {
         refreshCacheSize()
-    }
-
-    fun setBiometricLock(enabled: Boolean) {
-        if (enabled && !canUseBiometrics) {
-            _extras.update {
-                it.copy(statusMessage = "Configura huella, rostro o PIN en los Ajustes de Android primero.")
-            }
-            return
-        }
-        viewModelScope.launch {
-            preferences.setBiometricLockEnabled(enabled)
-        }
     }
 
     fun setFlagSecure(enabled: Boolean) {

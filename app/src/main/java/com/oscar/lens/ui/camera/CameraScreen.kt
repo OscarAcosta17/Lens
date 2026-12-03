@@ -2,11 +2,19 @@ package com.oscar.lens.ui.camera
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
@@ -14,6 +22,8 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -24,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +84,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,6 +111,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+private enum class FocusRingState {
+    FOCUSING,
+    SUCCESS,
+    FAILED,
+}
 
 @Composable
 fun CameraScreen(
@@ -140,6 +159,7 @@ fun CameraScreen(
     }
 }
 
+@OptIn(ExperimentalCamera2Interop::class)
 @Composable
 private fun CameraCaptureContent(
     viewModel: CameraViewModel,
@@ -158,7 +178,11 @@ private fun CameraCaptureContent(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
+    var focusRingState by remember { mutableStateOf(FocusRingState.FOCUSING) }
+    var focusNoticeMessage by remember { mutableStateOf<String?>(null) }
     var showExposureControls by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var zoomRange by remember { mutableStateOf(1f..1f) }
 
     fun triggerPhotoCapture() {
         if (uiState.isCapturing) return
@@ -182,6 +206,36 @@ private fun CameraCaptureContent(
         )
     }
 
+    fun applyZoom(target: Float) {
+        val cam = camera ?: return
+        val clamped = target.coerceIn(zoomRange.start, zoomRange.endInclusive)
+        zoomRatio = clamped
+        cam.cameraControl.setZoomRatio(clamped)
+    }
+
+    fun requestFocusAt(pv: PreviewView, cam: Camera, offset: Offset, showToastOnFail: Boolean) {
+        focusTapOffset = offset
+        focusRingState = FocusRingState.FOCUSING
+        val point = pv.meteringPointFactory.createPoint(offset.x, offset.y)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+        )
+            .setAutoCancelDuration(4, TimeUnit.SECONDS)
+            .build()
+        val future = cam.cameraControl.startFocusAndMetering(action)
+        future.addListener(
+            {
+                val ok = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
+                focusRingState = if (ok) FocusRingState.SUCCESS else FocusRingState.FAILED
+                if (!ok && showToastOnFail) {
+                    focusNoticeMessage = "No se pudo enfocar: aleja un poco el teléfono o usa 1.5x"
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }
+
     LaunchedEffect(uiState.autoCaptureTriggerToken) {
         if (uiState.autoCaptureTriggerToken > 0L) {
             triggerPhotoCapture()
@@ -194,9 +248,18 @@ private fun CameraCaptureContent(
         viewModel.clearError()
     }
 
-    LaunchedEffect(focusTapOffset) {
-        if (focusTapOffset != null) {
+    LaunchedEffect(focusNoticeMessage) {
+        val msg = focusNoticeMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        focusNoticeMessage = null
+    }
+
+    LaunchedEffect(focusTapOffset, focusRingState) {
+        if (focusTapOffset != null && focusRingState != FocusRingState.FOCUSING) {
             delay(1100L)
+            focusTapOffset = null
+        } else if (focusTapOffset != null) {
+            delay(3500L)
             focusTapOffset = null
         }
     }
@@ -235,362 +298,432 @@ private fun CameraCaptureContent(
             .fillMaxSize()
             .background(LensColors.CameraSurface),
     ) {
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(camera, previewView) {
-                        detectTapGestures { offset ->
-                            val pv = previewView ?: return@detectTapGestures
-                            val cam = camera ?: return@detectTapGestures
-                            focusTapOffset = offset
-                            val point = pv.meteringPointFactory.createPoint(offset.x, offset.y)
-                            val action = FocusMeteringAction.Builder(
-                                point,
-                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
-                            )
-                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                .build()
-                            cam.cameraControl.startFocusAndMetering(action)
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(camera) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (zoom != 1f && zoomRange.endInclusive > zoomRange.start) {
+                            applyZoom(zoomRatio * zoom)
                         }
-                    },
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                        previewView = this
-
-                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                        cameraProviderFuture.addListener({
-                            val provider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = surfaceProvider
-                            }
-                            val capture = ImageCapture.Builder()
-                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                                .build()
-
-                            var lastAnalysisMs = 0L
-                            val analysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
-                                .also { imageAnalysis ->
-                                    imageAnalysis.setAnalyzer(analysisExecutor) { proxy ->
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastAnalysisMs >= 160L) {
-                                            lastAnalysisMs = now
-                                            val bmp = proxy.toRotatedDownscaledBitmap(maxEdge = 480)
-                                            if (bmp != null) {
-                                                try {
-                                                    viewModel.onLiveFrameAnalyzed(bmp)
-                                                } finally {
-                                                    if (!bmp.isRecycled) bmp.recycle()
-                                                }
-                                            }
-                                        }
-                                        proxy.close()
-                                    }
-                                }
-
-                            try {
-                                provider.unbindAll()
-                                val bound = provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    capture,
-                                    analysis,
-                                )
-                                camera = bound
-                                imageCapture = capture
-
-                                val expState = bound.cameraInfo.exposureState
-                                if (expState.isExposureCompensationSupported) {
-                                    val range = expState.exposureCompensationRange
-                                    viewModel.updateExposureRange(
-                                        range.lower..range.upper,
-                                        expState.exposureCompensationIndex,
-                                    )
-                                }
-                            } catch (e: Exception) {
-                                viewModel.onCaptureFailed("No se pudo iniciar la cámara: ${e.message}")
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
+                    }
+                }
+                .pointerInput(camera, previewView) {
+                    detectTapGestures { offset ->
+                        val pv = previewView ?: return@detectTapGestures
+                        val cam = camera ?: return@detectTapGestures
+                        requestFocusAt(pv, cam, offset, showToastOnFail = true)
                     }
                 },
-            )
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+                    previewView = this
 
-            CameraOverlayCanvas(
-                liveQuad = uiState.liveQuad,
-                showGrid = uiState.showGrid,
-                captureMode = uiState.captureMode,
-                focusOffset = focusTapOffset,
-            )
+                    val docResolutionSelector = ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .build()
 
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .background(LensColors.CameraControlsScrim)
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                    cameraProviderFuture.addListener({
+                        val provider = cameraProviderFuture.get()
+                        val preview = Preview.Builder()
+                            .setResolutionSelector(docResolutionSelector)
+                            .build()
+                            .also {
+                                it.surfaceProvider = surfaceProvider
+                            }
+                        val capture = ImageCapture.Builder()
+                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                            .setResolutionSelector(docResolutionSelector)
+                            .build()
+
+                        var lastAnalysisMs = 0L
+                        val analysis = ImageAnalysis.Builder()
+                            .setResolutionSelector(docResolutionSelector)
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                            .also { imageAnalysis ->
+                                imageAnalysis.setAnalyzer(analysisExecutor) { proxy ->
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastAnalysisMs >= 160L) {
+                                        lastAnalysisMs = now
+                                        val bmp = proxy.toRotatedDownscaledBitmap(maxEdge = 512)
+                                        if (bmp != null) {
+                                            try {
+                                                viewModel.onLiveFrameAnalyzed(bmp)
+                                            } finally {
+                                                if (!bmp.isRecycled) bmp.recycle()
+                                            }
+                                        }
+                                    }
+                                    proxy.close()
+                                }
+                            }
+
+                        try {
+                            provider.unbindAll()
+                            val selector = buildBestAutofocusBackSelector()
+                            val bound = provider.bindToLifecycle(
+                                lifecycleOwner,
+                                selector,
+                                preview,
+                                capture,
+                                analysis,
+                            )
+                            camera = bound
+                            imageCapture = capture
+
+                            runCatching {
+                                Camera2CameraControl.from(bound.cameraControl).setCaptureRequestOptions(
+                                    CaptureRequestOptions.Builder()
+                                        .setCaptureRequestOption(
+                                            CaptureRequest.CONTROL_AF_MODE,
+                                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                                        )
+                                        .build(),
+                                )
+                            }
+
+                            val zState = bound.cameraInfo.zoomState.value
+                            val minZ = zState?.minZoomRatio ?: 1f
+                            val maxZ = zState?.maxZoomRatio ?: 1f
+                            zoomRange = minZ..maxZ
+                            val initialZoom = 1f.coerceIn(minZ, maxZ)
+                            zoomRatio = initialZoom
+                            bound.cameraControl.setZoomRatio(initialZoom)
+
+                            val expState = bound.cameraInfo.exposureState
+                            if (expState.isExposureCompensationSupported) {
+                                val range = expState.exposureCompensationRange
+                                viewModel.updateExposureRange(
+                                    range.lower..range.upper,
+                                    expState.exposureCompensationIndex,
+                                )
+                            }
+
+                            post {
+                                if (width > 0 && height > 0) {
+                                    val center = Offset(width / 2f, height / 2f)
+                                    val centerPt = meteringPointFactory.createPoint(center.x, center.y)
+                                    val afAction = FocusMeteringAction.Builder(
+                                        centerPt,
+                                        FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+                                    )
+                                        .setAutoCancelDuration(4, TimeUnit.SECONDS)
+                                        .build()
+                                    bound.cameraControl.startFocusAndMetering(afAction)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            viewModel.onCaptureFailed("No se pudo iniciar la cámara: ${e.message}")
+                        }
+                    }, ContextCompat.getMainExecutor(ctx))
+                }
+            },
+        )
+
+        CameraOverlayCanvas(
+            liveQuad = uiState.liveQuad,
+            showGrid = uiState.showGrid,
+            captureMode = uiState.captureMode,
+            focusOffset = focusTapOffset,
+            focusState = focusRingState,
+        )
+
+        // Top bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(LensColors.CameraControlsScrim)
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Cerrar cámara",
+                    tint = Color.White,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = viewModel::cycleFlashMode) {
+                    val icon = when (uiState.flashMode) {
+                        FlashModeOption.OFF -> Icons.Outlined.FlashOff
+                        FlashModeOption.AUTO -> Icons.Outlined.FlashAuto
+                        FlashModeOption.ON -> Icons.Outlined.FlashOn
+                        FlashModeOption.TORCH -> Icons.Outlined.FlashlightOn
+                    }
                     Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Cerrar cámara",
-                        tint = Color.White,
+                        imageVector = icon,
+                        contentDescription = "Flash: ${uiState.flashMode.label}",
+                        tint = if (uiState.flashMode == FlashModeOption.TORCH) {
+                            LensColors.FocusRing
+                        } else {
+                            Color.White
+                        },
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = viewModel::cycleFlashMode) {
-                        val icon = when (uiState.flashMode) {
-                            FlashModeOption.OFF -> Icons.Outlined.FlashOff
-                            FlashModeOption.AUTO -> Icons.Outlined.FlashAuto
-                            FlashModeOption.ON -> Icons.Outlined.FlashOn
-                            FlashModeOption.TORCH -> Icons.Outlined.FlashlightOn
-                        }
+                IconButton(onClick = viewModel::toggleGrid) {
+                    Icon(
+                        imageVector = if (uiState.showGrid) Icons.Outlined.GridOn else Icons.Outlined.GridOff,
+                        contentDescription = "Cuadrícula de composición",
+                        tint = if (uiState.showGrid) Color.White else Color.White.copy(alpha = 0.55f),
+                    )
+                }
+
+                IconButton(onClick = viewModel::toggleAutoDetect) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = "Detección automática de bordes",
+                        tint = if (uiState.autoDetectEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
+                    )
+                }
+
+                IconButton(onClick = viewModel::toggleAutoCapture) {
+                    Icon(
+                        imageVector = Icons.Outlined.Timer,
+                        contentDescription = if (uiState.autoCaptureEnabled) {
+                            "Autocaptura activada"
+                        } else {
+                            "Autocaptura desactivada"
+                        },
+                        tint = if (uiState.autoCaptureEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
+                    )
+                }
+
+                if (uiState.exposureRange.first < uiState.exposureRange.last) {
+                    IconButton(onClick = { showExposureControls = !showExposureControls }) {
                         Icon(
-                            imageVector = icon,
-                            contentDescription = "Flash: ${uiState.flashMode.label}",
-                            tint = if (uiState.flashMode == FlashModeOption.TORCH) {
-                                LensColors.FocusRing
-                            } else {
-                                Color.White
-                            },
+                            imageVector = Icons.Outlined.WbSunny,
+                            contentDescription = "Ajustar exposición",
+                            tint = if (showExposureControls) LensColors.FocusRing else Color.White,
                         )
                     }
+                }
+            }
+        }
 
-                    IconButton(onClick = viewModel::toggleGrid) {
-                        Icon(
-                            imageVector = if (uiState.showGrid) Icons.Outlined.GridOn else Icons.Outlined.GridOff,
-                            contentDescription = "Cuadrícula de composición",
-                            tint = if (uiState.showGrid) Color.White else Color.White.copy(alpha = 0.55f),
-                        )
-                    }
+        // Bottom controls
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(LensColors.CameraControlsScrim)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AnimatedVisibility(
+                visible = uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.08f,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = "Mantén firme… autocaptura",
+                        color = LensColors.QuadLiveStroke,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
+            }
 
-                    IconButton(onClick = viewModel::toggleAutoDetect) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Detección automática de bordes",
-                            tint = if (uiState.autoDetectEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
-                        )
-                    }
-
-                    IconButton(onClick = viewModel::toggleAutoCapture) {
-                        Icon(
-                            imageVector = Icons.Outlined.Timer,
-                            contentDescription = if (uiState.autoCaptureEnabled) {
-                                "Autocaptura activada"
-                            } else {
-                                "Autocaptura desactivada"
-                            },
-                            tint = if (uiState.autoCaptureEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
-                        )
-                    }
-
-                    if (uiState.exposureRange.first < uiState.exposureRange.last) {
-                        IconButton(onClick = { showExposureControls = !showExposureControls }) {
-                            Icon(
-                                imageVector = Icons.Outlined.WbSunny,
-                                contentDescription = "Ajustar exposición",
-                                tint = if (showExposureControls) LensColors.FocusRing else Color.White,
+            if (zoomRange.endInclusive >= 1.5f) {
+                val zoomOptions = listOf(1.0f, 1.5f, 2.0f).filter { it <= zoomRange.endInclusive + 0.05f }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    zoomOptions.forEach { preset ->
+                        val selected = abs(zoomRatio - preset) < 0.18f
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { applyZoom(preset) },
+                        ) {
+                            val label = if (preset == 1.5f) "1.5x" else "${preset.toInt()}x"
+                            Text(
+                                text = label,
+                                color = if (selected) Color.Black else Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             )
                         }
                     }
                 }
             }
 
-            // Bottom controls
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(LensColors.CameraControlsScrim)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            AnimatedVisibility(
+                visible = showExposureControls && uiState.exposureRange.first < uiState.exposureRange.last,
+                enter = fadeIn(),
+                exit = fadeOut(),
             ) {
-                AnimatedVisibility(
-                    visible = showExposureControls && uiState.exposureRange.first < uiState.exposureRange.last,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "EV ${uiState.exposureIndex}",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.width(48.dp),
-                        )
-                        Slider(
-                            value = uiState.exposureIndex.toFloat(),
-                            onValueChange = { raw ->
-                                val idx = raw.toInt()
-                                viewModel.setExposureIndex(idx)
-                                camera?.cameraControl?.setExposureCompensationIndex(idx)
-                            },
-                            valueRange = uiState.exposureRange.first.toFloat()..uiState.exposureRange.last.toFloat(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.08f,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    ) {
-                        Text(
-                            text = "Mantén firme… autocaptura",
-                            color = LensColors.QuadLiveStroke,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                // Lens capture mode selector
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                ) {
-                    CaptureMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = uiState.captureMode == mode,
-                            onClick = { viewModel.selectMode(mode) },
-                            label = { Text(mode.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                labelColor = Color.White.copy(alpha = 0.8f),
-                                selectedLabelColor = Color.Black,
-                                selectedContainerColor = Color.White,
-                            ),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Shutter row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = onOpenPhotoPicker,
-                        modifier = Modifier.size(52.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PhotoLibrary,
-                            contentDescription = "Importar desde fotos",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp),
+                    Text(
+                        text = "EV ${uiState.exposureIndex}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.width(48.dp),
+                    )
+                    Slider(
+                        value = uiState.exposureIndex.toFloat(),
+                        onValueChange = { raw ->
+                            val idx = raw.toInt()
+                            viewModel.setExposureIndex(idx)
+                            camera?.cameraControl?.setExposureCompensationIndex(idx)
+                        },
+                        valueRange = uiState.exposureRange.first.toFloat()..uiState.exposureRange.last.toFloat(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // Lens capture mode selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                CaptureMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = uiState.captureMode == mode,
+                        onClick = { viewModel.selectMode(mode) },
+                        label = { Text(mode.displayName) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            labelColor = Color.White.copy(alpha = 0.8f),
+                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = Color.White,
+                        ),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Shutter row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onOpenPhotoPicker,
+                    modifier = Modifier.size(52.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = "Importar desde fotos",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+
+                // Shutter button with optional auto-capture stability ring
+                Box(
+                    modifier = Modifier.size(84.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.02f) {
+                        CircularProgressIndicator(
+                            progress = { uiState.autoCaptureProgress },
+                            modifier = Modifier.fillMaxSize(),
+                            color = LensColors.QuadLiveStroke,
+                            strokeWidth = 3.dp,
                         )
                     }
-
-                    // Shutter button with optional auto-capture stability ring
                     Box(
-                        modifier = Modifier.size(84.dp),
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .border(4.dp, Color.White, CircleShape)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(if (uiState.isCapturing) Color.Gray else Color.White)
+                            .clickable(enabled = !uiState.isCapturing) {
+                                triggerPhotoCapture()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.02f) {
+                        if (uiState.isCapturing) {
                             CircularProgressIndicator(
-                                progress = { uiState.autoCaptureProgress },
-                                modifier = Modifier.fillMaxSize(),
-                                color = LensColors.QuadLiveStroke,
-                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(26.dp),
+                                color = Color.Black,
+                                strokeWidth = 2.5.dp,
                             )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .border(4.dp, Color.White, CircleShape)
-                                .padding(6.dp)
-                                .clip(CircleShape)
-                                .background(if (uiState.isCapturing) Color.Gray else Color.White)
-                                .clickable(enabled = !uiState.isCapturing) {
-                                    triggerPhotoCapture()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (uiState.isCapturing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(26.dp),
-                                    color = Color.Black,
-                                    strokeWidth = 2.5.dp,
-                                )
-                            }
-                        }
-                    }
-
-                    // Batch review button
-                    if (batch.captures.isNotEmpty()) {
-                        val lastThumb = batch.captures.last().originalPath
-                        Button(
-                            onClick = onProceedToEditor,
-                            shape = RoundedCornerShape(24.dp),
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    Badge { Text("${batch.captures.size}") }
-                                },
-                            ) {
-                                AsyncImage(
-                                    model = File(lastThumb),
-                                    contentDescription = "Última captura",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(6.dp)),
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                                contentDescription = "Revisar lote",
-                            )
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.width(52.dp))
-                    }
-                }
-            }
-
-            if (uiState.isImporting) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color.White)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text("Importando imágenes…", color = Color.White)
                         }
                     }
                 }
+
+                // Batch review button
+                if (batch.captures.isNotEmpty()) {
+                    val lastThumb = batch.captures.last().originalPath
+                    Button(
+                        onClick = onProceedToEditor,
+                        shape = RoundedCornerShape(24.dp),
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                Badge { Text("${batch.captures.size}") }
+                            },
+                        ) {
+                            AsyncImage(
+                                model = File(lastThumb),
+                                contentDescription = "Última captura",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = "Revisar lote",
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(52.dp))
+                }
             }
+        }
+
+        if (uiState.isImporting) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = Color.White)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Importando imágenes…", color = Color.White)
+                    }
+                }
+            }
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -601,12 +734,43 @@ private fun CameraCaptureContent(
     }
 }
 
+@OptIn(ExperimentalCamera2Interop::class)
+private fun buildBestAutofocusBackSelector(): CameraSelector {
+    return CameraSelector.Builder()
+        .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+        .addCameraFilter { cameraInfos ->
+            val withAutofocus = cameraInfos.filter { info -> hasHardwareAutofocus(info) }
+            if (withAutofocus.isNotEmpty()) {
+                listOf(withAutofocus.first())
+            } else {
+                cameraInfos
+            }
+        }
+        .build()
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun hasHardwareAutofocus(cameraInfo: CameraInfo): Boolean {
+    return runCatching {
+        val c2Info = Camera2CameraInfo.from(cameraInfo)
+        val minFocusDist = c2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            ?: 0f
+        val afModes = c2Info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+        val hasAfMode = afModes != null && (
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in afModes ||
+                CaptureRequest.CONTROL_AF_MODE_AUTO in afModes
+            )
+        minFocusDist > 0f && hasAfMode
+    }.getOrDefault(false)
+}
+
 @Composable
 private fun CameraOverlayCanvas(
     liveQuad: QuadPoints?,
     showGrid: Boolean,
     captureMode: CaptureMode,
     focusOffset: Offset?,
+    focusState: FocusRingState,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
@@ -670,8 +834,13 @@ private fun CameraOverlayCanvas(
         }
 
         if (focusOffset != null) {
+            val ringColor = when (focusState) {
+                FocusRingState.FOCUSING -> LensColors.FocusRing
+                FocusRingState.SUCCESS -> LensColors.QuadLiveStroke
+                FocusRingState.FAILED -> Color(0xFFEF4444)
+            }
             drawCircle(
-                color = LensColors.FocusRing,
+                color = ringColor,
                 radius = 30.dp.toPx(),
                 center = focusOffset,
                 style = Stroke(width = 2.dp.toPx()),

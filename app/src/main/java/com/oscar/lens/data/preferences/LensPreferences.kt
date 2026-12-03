@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.map
 private val Context.lensDataStore: DataStore<Preferences> by preferencesDataStore(name = "lens_settings")
 
 data class UserSettings(
-    val biometricLockEnabled: Boolean = false,
     val flagSecureEnabled: Boolean = false,
     val driveConnected: Boolean = false,
     val driveAutoSyncEnabled: Boolean = false,
@@ -26,7 +25,6 @@ data class UserSettings(
 class LensPreferences(private val context: Context) {
 
     private object Keys {
-        val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_enabled")
         val FLAG_SECURE = booleanPreferencesKey("flag_secure_enabled")
         val DRIVE_CONNECTED = booleanPreferencesKey("drive_connected")
         val DRIVE_AUTO_SYNC = booleanPreferencesKey("drive_auto_sync_enabled")
@@ -38,7 +36,6 @@ class LensPreferences(private val context: Context) {
 
     val settings: Flow<UserSettings> = context.lensDataStore.data.map { prefs ->
         UserSettings(
-            biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK] ?: false,
             flagSecureEnabled = prefs[Keys.FLAG_SECURE] ?: false,
             driveConnected = prefs[Keys.DRIVE_CONNECTED] ?: false,
             driveAutoSyncEnabled = prefs[Keys.DRIVE_AUTO_SYNC] ?: false,
@@ -47,10 +44,6 @@ class LensPreferences(private val context: Context) {
             checkUpdatesOnLaunch = prefs[Keys.CHECK_UPDATES_ON_LAUNCH] ?: true,
             githubToken = prefs[Keys.GITHUB_TOKEN],
         )
-    }
-
-    suspend fun setBiometricLockEnabled(enabled: Boolean) {
-        context.lensDataStore.edit { it[Keys.BIOMETRIC_LOCK] = enabled }
     }
 
     suspend fun setFlagSecureEnabled(enabled: Boolean) {

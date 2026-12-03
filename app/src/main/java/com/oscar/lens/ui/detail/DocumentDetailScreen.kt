@@ -96,9 +96,17 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.export.PdfQuality
 import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.ScanPage
+import com.oscar.lens.ui.components.PdfQualityPickerDialog
 import java.io.File
+
+private enum class PendingPdfAction {
+    SHARE,
+    DOWNLOADS,
+    DRIVE_SAF,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,6 +131,8 @@ fun DocumentDetailScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showDriveChoiceDialog by remember { mutableStateOf(false) }
+    var pendingPdfAction by remember { mutableStateOf<PendingPdfAction?>(null) }
+    var pendingSafQuality by remember { mutableStateOf(PdfQuality.NORMAL) }
     var showRename by remember { mutableStateOf(false) }
     var showFolder by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
@@ -132,7 +142,7 @@ fun DocumentDetailScreen(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
         if (uri != null) {
-            viewModel.savePdfToUri(uri)
+            viewModel.savePdfToUri(uri, pendingSafQuality)
         }
     }
 
@@ -250,7 +260,7 @@ fun DocumentDetailScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     actions = {
                         TextButton(
-                            onClick = { viewModel.sharePdf(context) },
+                            onClick = { pendingPdfAction = PendingPdfAction.SHARE },
                             enabled = !isExporting,
                         ) {
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -258,7 +268,7 @@ fun DocumentDetailScreen(
                             Text("Compartir PDF")
                         }
                         TextButton(
-                            onClick = { viewModel.savePdfToDownloads() },
+                            onClick = { pendingPdfAction = PendingPdfAction.DOWNLOADS },
                             enabled = !isExporting,
                         ) {
                             Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -599,8 +609,7 @@ fun DocumentDetailScreen(
                 Button(
                     onClick = {
                         showDriveChoiceDialog = false
-                        val fileName = "${DocumentExporter.sanitizeFilename(currentDoc.title)}.pdf"
-                        saveToCloudLauncher.launch(fileName)
+                        pendingPdfAction = PendingPdfAction.DRIVE_SAF
                     },
                 ) {
                     Text("Guardar ahora")
@@ -642,8 +651,7 @@ fun DocumentDetailScreen(
                     supportingContent = { Text("Elige cualquier carpeta en Google Drive sin configurar API") },
                     modifier = Modifier.clickableOnce {
                         showExportSheet = false
-                        val title = currentDoc?.title ?: "Documento_Lens"
-                        saveToCloudLauncher.launch("${DocumentExporter.sanitizeFilename(title)}.pdf")
+                        pendingPdfAction = PendingPdfAction.DRIVE_SAF
                     },
                 )
                 ListItem(
@@ -652,7 +660,7 @@ fun DocumentDetailScreen(
                     supportingContent = { Text("Carpeta Descargas/Lens sin permisos invasivos") },
                     modifier = Modifier.clickableOnce {
                         showExportSheet = false
-                        viewModel.savePdfToDownloads()
+                        pendingPdfAction = PendingPdfAction.DOWNLOADS
                     },
                 )
                 ListItem(
@@ -669,7 +677,7 @@ fun DocumentDetailScreen(
                     headlineContent = { Text("Compartir como PDF") },
                     modifier = Modifier.clickableOnce {
                         showExportSheet = false
-                        viewModel.sharePdf(context)
+                        pendingPdfAction = PendingPdfAction.SHARE
                     },
                 )
                 ListItem(
@@ -691,6 +699,27 @@ fun DocumentDetailScreen(
                 )
             }
         }
+    }
+
+    val pdfAction = pendingPdfAction
+    if (pdfAction != null) {
+        PdfQualityPickerDialog(
+            normalSizeLabel = viewModel.estimatePdfSizeLabel(PdfQuality.NORMAL),
+            compressedSizeLabel = viewModel.estimatePdfSizeLabel(PdfQuality.COMPRESSED),
+            onSelect = { quality ->
+                pendingPdfAction = null
+                when (pdfAction) {
+                    PendingPdfAction.SHARE -> viewModel.sharePdf(context, quality)
+                    PendingPdfAction.DOWNLOADS -> viewModel.savePdfToDownloads(quality)
+                    PendingPdfAction.DRIVE_SAF -> {
+                        pendingSafQuality = quality
+                        val title = currentDoc?.title ?: "Documento_Lens"
+                        saveToCloudLauncher.launch("${DocumentExporter.sanitizeFilename(title)}.pdf")
+                    }
+                }
+            },
+            onDismiss = { pendingPdfAction = null },
+        )
     }
 
     val activeOcr = ocrDialog

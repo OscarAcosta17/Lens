@@ -2,25 +2,22 @@ package com.oscar.lens.core.export
 
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.pdf.PdfDocument
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.oscar.lens.core.vision.BitmapDecoder
 import com.oscar.lens.domain.model.DocumentDetail
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.roundToInt
+import java.util.Locale
+import kotlin.math.roundToLong
 
 class DocumentExporter(private val context: Context) {
 
     companion object {
-        private const val PDF_TARGET_WIDTH_PX = 1654
-        private const val PDF_SOURCE_MAX_EDGE = 3200
         private val INVALID_FILENAME_CHARS = Regex("""[\\/:*?"<>|\x00-\x1F]""")
         private val WHITESPACE_RUN = Regex("""\s+""")
 
@@ -32,61 +29,75 @@ class DocumentExporter(private val context: Context) {
                 .trim('.')
             return cleaned.ifEmpty { "Documento_Lens" }.take(80)
         }
+
+        fun estimateBytesForPageCount(pageCount: Int, quality: PdfQuality): Long {
+            return pageCount.coerceAtLeast(1).toLong() * quality.estimatedBytesPerPage
+        }
+
+        fun formatSizeEstimate(bytes: Long): String {
+            val kb = (bytes / 1024.0).coerceAtLeast(1.0)
+            return if (kb < 1024.0) {
+                "~${kb.roundToLong()} KB"
+            } else {
+                String.format(Locale.US, "~%.1f MB", kb / 1024.0)
+            }
+        }
     }
 
     private val exportsDir: File
         get() = File(context.cacheDir, "exports").apply { mkdirs() }
 
-    fun exportPdfToFile(detail: DocumentDetail, outputFile: File) {
+    fun estimatePdfBytes(detail: DocumentDetail, quality: PdfQuality): Long {
+        val count = detail.pages.size.coerceAtLeast(1)
+        val rawDiskBytes = detail.pages.sumOf { page ->
+            runCatching { File(page.renderedPath).length() }.getOrDefault(0L)
+        }
+        if (rawDiskBytes <= 0L) {
+            return estimateBytesForPageCount(count, quality)
+        }
+        val ratio = when (quality) {
+            PdfQuality.NORMAL -> 0.55
+            PdfQuality.COMPRESSED -> 0.18
+        }
+        val minPerPage = when (quality) {
+            PdfQuality.NORMAL -> 80_000L
+            PdfQuality.COMPRESSED -> 35_000L
+        }
+        val maxPerPage = when (quality) {
+            PdfQuality.NORMAL -> 700_000L
+            PdfQuality.COMPRESSED -> 220_000L
+        }
+        return (rawDiskBytes * ratio).roundToLong().coerceIn(count * minPerPage, count * maxPerPage)
+    }
+
+    fun exportPdfToFile(
+        detail: DocumentDetail,
+        outputFile: File,
+        quality: PdfQuality = PdfQuality.NORMAL,
+    ) {
         require(detail.pages.isNotEmpty()) { "El documento no tiene páginas para exportar" }
         outputFile.parentFile?.mkdirs()
         val tempFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
-        val pdf = PdfDocument()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            style = Paint.Style.FILL
-        }
 
         try {
-            detail.pages.forEachIndexed { index, page ->
-                val bmp = BitmapDecoder.decodeSampledWithExif(page.renderedPath, PDF_SOURCE_MAX_EDGE)
+            val pdfPages = detail.pages.map { page ->
+                val bmp = BitmapDecoder.decodeSampledWithExif(page.renderedPath, quality.maxLongEdge)
                 try {
-                    val ratio = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
-                    val pageWidth = PDF_TARGET_WIDTH_PX
-                    val pageHeight = (pageWidth * ratio).roundToInt().coerceAtLeast(1)
-
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
-                    val pdfPage = pdf.startPage(pageInfo)
-                    // Hidden OCR text layer drawn underneath the opaque scan bitmap for Searchable PDFs.
-                    page.ocrLines.forEach { line ->
-                        if (line.text.isNotBlank()) {
-                            val x = line.left * pageWidth
-                            val boxW = ((line.right - line.left) * pageWidth).coerceAtLeast(1f)
-                            val boxH = ((line.bottom - line.top) * pageHeight).coerceAtLeast(6f)
-                            val baselineY = (line.bottom * pageHeight - boxH * 0.15f)
-                                .coerceIn(boxH * 0.8f, pageHeight.toFloat())
-                            textPaint.textScaleX = 1f
-                            textPaint.textSize = (boxH * 0.85f).coerceIn(6f, 72f)
-                            val measured = textPaint.measureText(line.text).coerceAtLeast(1f)
-                            textPaint.textScaleX = (boxW / measured).coerceIn(0.3f, 3.0f)
-                            pdfPage.canvas.drawText(line.text, x, baselineY, textPaint)
-                        }
-                    }
-                    pdfPage.canvas.drawBitmap(
-                        bmp,
-                        null,
-                        Rect(0, 0, pageWidth, pageHeight),
-                        paint,
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, quality.jpegQuality, baos)
+                    PdfImagePage(
+                        jpegBytes = baos.toByteArray(),
+                        pixelWidth = bmp.width,
+                        pixelHeight = bmp.height,
+                        ocrLines = page.ocrLines,
                     )
-                    pdf.finishPage(pdfPage)
                 } finally {
                     if (!bmp.isRecycled) bmp.recycle()
                 }
             }
+
             FileOutputStream(tempFile).use { out ->
-                pdf.writeTo(out)
-                out.flush()
+                JpegPdfWriter.writePdf(pdfPages, out)
             }
             if (outputFile.exists()) outputFile.delete()
             if (!tempFile.renameTo(outputFile)) {
@@ -96,16 +107,17 @@ class DocumentExporter(private val context: Context) {
         } catch (e: Exception) {
             tempFile.delete()
             throw e
-        } finally {
-            pdf.close()
         }
     }
 
-    fun savePdfToDownloads(detail: DocumentDetail): Uri {
+    fun savePdfToDownloads(
+        detail: DocumentDetail,
+        quality: PdfQuality = PdfQuality.NORMAL,
+    ): Uri {
         val baseName = sanitizeFilename(detail.title)
         val tempPdf = File(exportsDir, "${baseName}_dl.pdf")
         try {
-            exportPdfToFile(detail, tempPdf)
+            exportPdfToFile(detail, tempPdf, quality)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, "$baseName.pdf")
                 put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
@@ -129,11 +141,15 @@ class DocumentExporter(private val context: Context) {
         }
     }
 
-    fun exportPdfToUri(detail: DocumentDetail, destinationUri: Uri) {
+    fun exportPdfToUri(
+        detail: DocumentDetail,
+        destinationUri: Uri,
+        quality: PdfQuality = PdfQuality.NORMAL,
+    ) {
         val baseName = sanitizeFilename(detail.title)
         val tempPdf = File(exportsDir, "${baseName}_saf.pdf")
         try {
-            exportPdfToFile(detail, tempPdf)
+            exportPdfToFile(detail, tempPdf, quality)
             context.contentResolver.openOutputStream(destinationUri)?.use { out ->
                 tempPdf.inputStream().use { input -> input.copyTo(out) }
                 out.flush()
@@ -175,10 +191,13 @@ class DocumentExporter(private val context: Context) {
         return savedCount
     }
 
-    fun createSharePdfUri(detail: DocumentDetail): Uri {
+    fun createSharePdfUri(
+        detail: DocumentDetail,
+        quality: PdfQuality = PdfQuality.NORMAL,
+    ): Uri {
         val baseName = sanitizeFilename(detail.title)
         val outFile = File(exportsDir, "$baseName.pdf")
-        exportPdfToFile(detail, outFile)
+        exportPdfToFile(detail, outFile, quality)
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
     }
 

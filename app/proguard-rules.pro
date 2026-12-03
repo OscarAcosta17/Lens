@@ -2,8 +2,7 @@
 -keep class org.opencv.** { *; }
 -dontwarn org.opencv.**
 
-# Biometric & Play Services
--keep class androidx.biometric.** { *; }
+# Play Services
 -dontwarn com.google.android.gms.**
 
 # ML Kit + Firebase Components + DataTransport (R8 full mode reflection & JNI safety)

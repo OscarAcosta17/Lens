@@ -98,9 +98,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.export.PdfQuality
 import com.oscar.lens.domain.model.DocumentSummary
 import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.ui.components.PdfQualityPickerDialog
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,7 +157,7 @@ fun LibraryScreen(
         onClearSelection = viewModel::clearSelection,
         onMoveSelectedToTrash = viewModel::moveSelectedToTrash,
         onMoveSelectedToFolder = viewModel::moveSelectedToFolder,
-        onSharePdf = { docId -> viewModel.shareDocumentPdf(context, docId) },
+        onSharePdf = { docId, quality -> viewModel.shareDocumentPdf(context, docId, quality) },
     )
 }
 
@@ -181,11 +184,12 @@ fun LibraryScreenContent(
     onClearSelection: () -> Unit = {},
     onMoveSelectedToTrash: () -> Unit = {},
     onMoveSelectedToFolder: (String?) -> Unit = {},
-    onSharePdf: (String) -> Unit = {},
+    onSharePdf: (String, PdfQuality) -> Unit = { _, _ -> },
 ) {
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentSummary?>(null) }
     var moveTarget by remember { mutableStateOf<DocumentSummary?>(null) }
+    var sharePdfTarget by remember { mutableStateOf<DocumentSummary?>(null) }
     var showBulkMoveDialog by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -505,7 +509,7 @@ fun LibraryScreenContent(
                                     onRenameClick = { renameTarget = doc },
                                     onMoveClick = { moveTarget = doc },
                                     onTrashClick = { onMoveToTrash(doc.id) },
-                                    onSharePdfClick = { onSharePdf(doc.id) },
+                                    onSharePdfClick = { sharePdfTarget = doc },
                                 )
                             }
                         }
@@ -598,6 +602,21 @@ fun LibraryScreenContent(
                     Text("Cancelar")
                 }
             },
+        )
+    }
+
+    sharePdfTarget?.let { doc ->
+        val normalBytes = DocumentExporter.estimateBytesForPageCount(doc.pageCount, PdfQuality.NORMAL)
+        val compressedBytes = DocumentExporter.estimateBytesForPageCount(doc.pageCount, PdfQuality.COMPRESSED)
+        PdfQualityPickerDialog(
+            title = "Compartir PDF · ${doc.title}",
+            normalSizeLabel = DocumentExporter.formatSizeEstimate(normalBytes),
+            compressedSizeLabel = DocumentExporter.formatSizeEstimate(compressedBytes),
+            onSelect = { quality ->
+                sharePdfTarget = null
+                onSharePdf(doc.id, quality)
+            },
+            onDismiss = { sharePdfTarget = null },
         )
     }
 }

@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.export.PdfQuality
 import com.oscar.lens.core.ocr.OcrEngine
 import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.vision.BitmapDecoder
@@ -163,16 +164,23 @@ class DocumentDetailViewModel(
         }
     }
 
-    fun savePdfToDownloads() {
+    fun estimatePdfSizeLabel(quality: PdfQuality): String {
+        val doc = detail.value ?: return DocumentExporter.formatSizeEstimate(
+            DocumentExporter.estimateBytesForPageCount(1, quality),
+        )
+        return DocumentExporter.formatSizeEstimate(exporter.estimatePdfBytes(doc, quality))
+    }
+
+    fun savePdfToDownloads(quality: PdfQuality = PdfQuality.NORMAL) {
         val doc = detail.value ?: return
         if (doc.pages.isEmpty() || _isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
                 withContext(Dispatchers.IO) {
-                    exporter.savePdfToDownloads(doc)
+                    exporter.savePdfToDownloads(doc, quality)
                 }
-                _statusMessage.value = "PDF guardado en Descargas/Lens"
+                _statusMessage.value = "PDF (${quality.displayName}) guardado en Descargas/Lens"
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "Error al exportar PDF"
             } finally {
@@ -181,14 +189,14 @@ class DocumentDetailViewModel(
         }
     }
 
-    fun savePdfToUri(uri: Uri) {
+    fun savePdfToUri(uri: Uri, quality: PdfQuality = PdfQuality.NORMAL) {
         val doc = detail.value ?: return
         if (doc.pages.isEmpty() || _isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
                 withContext(Dispatchers.IO) {
-                    exporter.exportPdfToUri(doc, uri)
+                    exporter.exportPdfToUri(doc, uri, quality)
                 }
                 _statusMessage.value = "PDF guardado correctamente"
             } catch (e: Exception) {
@@ -217,14 +225,14 @@ class DocumentDetailViewModel(
         }
     }
 
-    fun sharePdf(context: Context) {
+    fun sharePdf(context: Context, quality: PdfQuality = PdfQuality.NORMAL) {
         val doc = detail.value ?: return
         if (doc.pages.isEmpty() || _isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
                 val uri = withContext(Dispatchers.IO) {
-                    exporter.createSharePdfUri(doc)
+                    exporter.createSharePdfUri(doc, quality)
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"

@@ -98,4 +98,27 @@ class QuadGeometryTest {
         val halvesArea = QuadGeometry.normalizedArea(left) + QuadGeometry.normalizedArea(right)
         assertThat(halvesArea).isWithin(0.0001f).of(totalArea)
     }
+
+    @Test
+    fun `rotatePointClockwise and unrotatePoint round trip cleanly across all quadrants`() {
+        val original = NormalizedPoint(0.2f, 0.35f)
+        for (deg in listOf(0, 90, 180, 270)) {
+            val rotated = QuadGeometry.rotatePointClockwise(original, deg)
+            val restored = QuadGeometry.unrotatePoint(rotated, deg)
+            assertThat(restored.x).isWithin(0.0001f).of(original.x)
+            assertThat(restored.y).isWithin(0.0001f).of(original.y)
+        }
+
+        val quad = QuadPoints(
+            topLeft = NormalizedPoint(0.1f, 0.2f),
+            topRight = NormalizedPoint(0.8f, 0.2f),
+            bottomRight = NormalizedPoint(0.8f, 0.9f),
+            bottomLeft = NormalizedPoint(0.1f, 0.9f),
+        )
+        val rotated90 = QuadGeometry.rotateQuadForDisplay(quad, 90)
+        assertThat(rotated90.topLeft.x).isWithin(0.0001f).of(0.8f)
+        assertThat(rotated90.topLeft.y).isWithin(0.0001f).of(0.1f)
+        assertThat(rotated90.bottomRight.x).isWithin(0.0001f).of(0.1f)
+        assertThat(rotated90.bottomRight.y).isWithin(0.0001f).of(0.8f)
+    }
 }

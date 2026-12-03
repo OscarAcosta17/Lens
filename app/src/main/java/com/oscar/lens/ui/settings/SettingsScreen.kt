@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -130,28 +129,13 @@ fun SettingsScreen(
             item {
                 SectionHeader("Seguridad y Privacidad")
                 SettingsGroupCard {
-                    Column {
-                        ToggleRow(
-                            icon = Icons.Outlined.Fingerprint,
-                            title = "Bloqueo biométrico / PIN",
-                            subtitle = if (viewModel.canUseBiometrics) {
-                                "Solicita huella, rostro o PIN al abrir la app"
-                            } else {
-                                "Sin bloqueo de pantalla configurado en el dispositivo"
-                            },
-                            checked = settings.biometricLockEnabled,
-                            enabled = viewModel.canUseBiometrics || settings.biometricLockEnabled,
-                            onCheckedChange = viewModel::setBiometricLock,
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        ToggleRow(
-                            icon = Icons.Outlined.ScreenshotMonitor,
-                            title = "Bloquear capturas de pantalla",
-                            subtitle = "Activa FLAG_SECURE y oculta la vista previa en recientes",
-                            checked = settings.flagSecureEnabled,
-                            onCheckedChange = viewModel::setFlagSecure,
-                        )
-                    }
+                    ToggleRow(
+                        icon = Icons.Outlined.ScreenshotMonitor,
+                        title = "Bloquear capturas de pantalla",
+                        subtitle = "Activa FLAG_SECURE y oculta la vista previa en recientes",
+                        checked = settings.flagSecureEnabled,
+                        onCheckedChange = viewModel::setFlagSecure,
+                    )
                 }
             }
 
