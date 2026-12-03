@@ -21,6 +21,9 @@ class LensApplication : Application() {
         container = LensAppContainer(this)
         appScope.launch {
             runCatching {
+                container.preferences.clearLegacyGithubToken()
+            }
+            runCatching {
                 container.documentRepository.purgeExpiredTrash()
             }
         }

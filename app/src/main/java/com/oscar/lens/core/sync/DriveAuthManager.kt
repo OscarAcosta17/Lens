@@ -18,7 +18,6 @@ sealed interface DriveAuthOutcome {
     data class Failed(
         val message: String,
         val statusCode: Int? = null,
-        val isOAuthConfigError: Boolean = false,
     ) : DriveAuthOutcome
 }
 
@@ -28,7 +27,6 @@ sealed interface DriveConsentResult {
     data class Failed(
         val message: String,
         val statusCode: Int? = null,
-        val isOAuthConfigError: Boolean = false,
     ) : DriveConsentResult
 }
 
@@ -68,11 +66,9 @@ object DriveAuthManager {
                 }
             }
         } catch (e: ApiException) {
-            val (message, isOAuthConfig) = describeApiException(e, context.packageName)
             DriveAuthOutcome.Failed(
-                message = message,
+                message = describeApiException(e),
                 statusCode = e.statusCode,
-                isOAuthConfigError = isOAuthConfig,
             )
         } catch (e: Exception) {
             DriveAuthOutcome.Failed(e.message ?: "Error al autorizar Google Drive")
@@ -105,11 +101,9 @@ object DriveAuthManager {
             if (e.statusCode == CommonStatusCodes.CANCELED) {
                 DriveConsentResult.Cancelled
             } else {
-                val (message, isOAuthConfig) = describeApiException(e, context.packageName)
                 DriveConsentResult.Failed(
-                    message = message,
+                    message = describeApiException(e),
                     statusCode = e.statusCode,
-                    isOAuthConfigError = isOAuthConfig,
                 )
             }
         } catch (e: Exception) {
@@ -124,7 +118,7 @@ object DriveAuthManager {
         }
     }
 
-    private fun describeApiException(e: ApiException, packageName: String): Pair<String, Boolean> {
+    private fun describeApiException(e: ApiException): String {
         val code = e.statusCode
         val rawMsg = e.message.orEmpty()
         val looksLikeMissingClient = code == CommonStatusCodes.DEVELOPER_ERROR ||
@@ -140,21 +134,18 @@ object DriveAuthManager {
 
         return when {
             looksLikeMissingClient || code == CommonStatusCodes.SIGN_IN_REQUIRED -> {
-                "Falta configurar el ID de cliente OAuth Android en Google Cloud Console para $packageName con el SHA-1 de esta app (código $code)." to true
+                "No se pudo iniciar sesión con Google Drive. Asegúrate de usar la versión oficial de Lens."
             }
             code == CommonStatusCodes.NETWORK_ERROR -> {
-                "Sin conexión a internet para conectar con Google." to false
+                "Sin conexión a internet para conectar con Google."
             }
             code == CommonStatusCodes.API_NOT_CONNECTED ||
                 code == CommonStatusCodes.SERVICE_VERSION_UPDATE_REQUIRED ||
                 code == CommonStatusCodes.SERVICE_DISABLED -> {
-                "Google Play Services no está disponible o actualizado en este dispositivo (código $code)." to false
-            }
-            code == CommonStatusCodes.INTERNAL_ERROR -> {
-                "Error interno de Google Play Services (código $code). Si el problema persiste, revisa la configuración OAuth y SHA-1 en Google Cloud Console." to true
+                "Google Play Services no está disponible o necesita actualizarse en este dispositivo."
             }
             else -> {
-                "Error de Google Drive (código $code): ${rawMsg.ifBlank { "desconocido" }}" to false
+                "No se pudo conectar con Google Drive en este momento. Intenta de nuevo."
             }
         }
     }

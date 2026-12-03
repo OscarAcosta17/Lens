@@ -7,10 +7,10 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.BuildConfig
-import com.oscar.lens.core.security.SigningInfoHelper
 import com.oscar.lens.core.sync.DriveAuthManager
 import com.oscar.lens.core.sync.DriveAuthOutcome
 import com.oscar.lens.core.sync.DriveConsentResult
+import com.oscar.lens.core.sync.DriveRestClient
 import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.updater.GitHubUpdater
 import com.oscar.lens.core.updater.ReleaseAsset
@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -50,7 +49,6 @@ data class SettingsScreenExtras(
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val statusMessage: String? = null,
     val pendingDriveConsent: PendingIntent? = null,
-    val driveSetupErrorMessage: String? = null,
 )
 
 class SettingsViewModel(
@@ -66,13 +64,6 @@ class SettingsViewModel(
     private val _extras = MutableStateFlow(SettingsScreenExtras())
     val extras: StateFlow<SettingsScreenExtras> = _extras.asStateFlow()
 
-    val appPackageName: String
-        get() = appContext.packageName
-
-    val signingSha1: String by lazy {
-        SigningInfoHelper.getSigningSha1(appContext)
-    }
-
     init {
         refreshCacheSize()
     }
@@ -86,18 +77,6 @@ class SettingsViewModel(
     fun setCheckUpdatesOnLaunch(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setCheckUpdatesOnLaunch(enabled)
-        }
-    }
-
-    fun setGithubToken(token: String?) {
-        viewModelScope.launch {
-            preferences.setGithubToken(token)
-            val msg = if (token.isNullOrBlank()) {
-                "Token de GitHub eliminado"
-            } else {
-                "Token de GitHub guardado"
-            }
-            _extras.update { it.copy(statusMessage = msg) }
         }
     }
 
@@ -118,23 +97,13 @@ class SettingsViewModel(
             val authContext: Context = activity ?: appContext
             when (val outcome = DriveAuthManager.requestAuthorization(authContext)) {
                 is DriveAuthOutcome.Authorized -> {
-                    preferences.setDriveConnected(true)
-                    _extras.update {
-                        it.copy(
-                            statusMessage = "Google Drive conectado (scope drive.file)",
-                            driveSetupErrorMessage = null,
-                        )
-                    }
+                    finalizeDriveConnection(outcome.accessToken)
                 }
                 is DriveAuthOutcome.NeedsResolution -> {
                     _extras.update { it.copy(pendingDriveConsent = outcome.pendingIntent) }
                 }
                 is DriveAuthOutcome.Failed -> {
-                    if (outcome.isOAuthConfigError) {
-                        _extras.update { it.copy(driveSetupErrorMessage = outcome.message) }
-                    } else {
-                        _extras.update { it.copy(statusMessage = outcome.message) }
-                    }
+                    _extras.update { it.copy(statusMessage = outcome.message) }
                 }
             }
         }
@@ -150,52 +119,40 @@ class SettingsViewModel(
         viewModelScope.launch {
             when (result) {
                 is DriveConsentResult.Success -> {
-                    preferences.setDriveConnected(true)
-                    _extras.update {
-                        it.copy(
-                            statusMessage = "Google Drive autorizado correctamente",
-                            driveSetupErrorMessage = null,
-                        )
-                    }
+                    finalizeDriveConnection(result.accessToken)
                 }
                 is DriveConsentResult.Cancelled -> {
                     _extras.update {
-                        it.copy(
-                            statusMessage = "Autorización cancelada (si no apareció el selector de cuentas, revisa la guía OAuth/SHA-1)",
-                        )
+                        it.copy(statusMessage = "Vinculación cancelada")
                     }
                 }
                 is DriveConsentResult.Failed -> {
-                    if (result.isOAuthConfigError) {
-                        _extras.update { it.copy(driveSetupErrorMessage = result.message) }
-                    } else {
-                        _extras.update { it.copy(statusMessage = result.message) }
-                    }
+                    _extras.update { it.copy(statusMessage = result.message) }
                 }
             }
         }
     }
 
-    fun openDriveSetupGuide() {
-        _extras.update {
-            it.copy(
-                driveSetupErrorMessage = "Para activar la subida automática a Drive (drive.file), registra esta app en Google Cloud Console con los datos de abajo.",
-            )
+    private suspend fun finalizeDriveConnection(accessToken: String) {
+        preferences.setDriveConnected(true)
+        val email = withContext(Dispatchers.IO) {
+            DriveRestClient().fetchUserEmail(accessToken)
         }
-    }
-
-    fun dismissDriveSetupDialog() {
-        _extras.update { it.copy(driveSetupErrorMessage = null) }
-    }
-
-    fun showMessage(message: String) {
-        _extras.update { it.copy(statusMessage = message) }
+        if (!email.isNullOrBlank()) {
+            preferences.setDriveAccountEmail(email)
+        }
+        val msg = if (!email.isNullOrBlank()) {
+            "Google Drive vinculado ($email)"
+        } else {
+            "Google Drive vinculado"
+        }
+        _extras.update { it.copy(statusMessage = msg) }
     }
 
     fun disconnectDrive() {
         viewModelScope.launch {
             preferences.setDriveConnected(false)
-            _extras.update { it.copy(statusMessage = "Google Drive desconectado") }
+            _extras.update { it.copy(statusMessage = "Google Drive desvinculado") }
         }
     }
 
@@ -203,7 +160,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val current = settings.value
             if (!current.driveConnected) {
-                _extras.update { it.copy(statusMessage = "Conecta Google Drive primero") }
+                _extras.update { it.copy(statusMessage = "Vincula Google Drive primero") }
                 return@launch
             }
             val ids = repository.getDocumentsNeedingDriveSync()
@@ -240,8 +197,7 @@ class SettingsViewModel(
     fun checkForUpdates() {
         viewModelScope.launch {
             _extras.update { it.copy(updateState = UpdateUiState.Checking) }
-            val token = settings.value.githubToken
-            when (val result = GitHubUpdater.checkForUpdate(githubToken = token)) {
+            when (val result = GitHubUpdater.checkForUpdate()) {
                 is UpdateCheckResult.UpToDate -> {
                     _extras.update {
                         it.copy(updateState = UpdateUiState.UpToDate(result.currentVersion))
@@ -270,7 +226,6 @@ class SettingsViewModel(
                 val apkFile = GitHubUpdater.downloadApkStreaming(
                     context = appContext,
                     asset = asset,
-                    githubToken = settings.value.githubToken,
                 ) { downloaded, total ->
                     _extras.update {
                         it.copy(

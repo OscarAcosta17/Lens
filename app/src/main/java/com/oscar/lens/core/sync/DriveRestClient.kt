@@ -16,9 +16,27 @@ class DriveRestClient {
     companion object {
         private const val DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
         private const val DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+        private const val DRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)"
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
         private const val LENS_FOLDER_NAME = "Lens"
         private const val TIMEOUT_MS = 20_000
+    }
+
+    fun fetchUserEmail(accessToken: String): String? {
+        return runCatching {
+            val url = URL(DRIVE_ABOUT_URL)
+            val conn = openAuthorizedConnection(url, "GET", accessToken)
+            try {
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                JSONObject(body)
+                    .optJSONObject("user")
+                    ?.optString("emailAddress")
+                    ?.takeIf { it.isNotBlank() }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
     }
 
     fun ensureLensFolder(accessToken: String, cachedFolderId: String?): String {

@@ -18,8 +18,8 @@ data class UserSettings(
     val driveAutoSyncEnabled: Boolean = false,
     val driveWifiOnly: Boolean = true,
     val driveFolderId: String? = null,
+    val driveAccountEmail: String? = null,
     val checkUpdatesOnLaunch: Boolean = true,
-    val githubToken: String? = null,
 )
 
 class LensPreferences(private val context: Context) {
@@ -30,8 +30,9 @@ class LensPreferences(private val context: Context) {
         val DRIVE_AUTO_SYNC = booleanPreferencesKey("drive_auto_sync_enabled")
         val DRIVE_WIFI_ONLY = booleanPreferencesKey("drive_wifi_only")
         val DRIVE_FOLDER_ID = stringPreferencesKey("drive_folder_id")
+        val DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
         val CHECK_UPDATES_ON_LAUNCH = booleanPreferencesKey("check_updates_on_launch")
-        val GITHUB_TOKEN = stringPreferencesKey("github_token")
+        val LEGACY_GITHUB_TOKEN = stringPreferencesKey("github_token")
     }
 
     val settings: Flow<UserSettings> = context.lensDataStore.data.map { prefs ->
@@ -41,8 +42,8 @@ class LensPreferences(private val context: Context) {
             driveAutoSyncEnabled = prefs[Keys.DRIVE_AUTO_SYNC] ?: false,
             driveWifiOnly = prefs[Keys.DRIVE_WIFI_ONLY] ?: true,
             driveFolderId = prefs[Keys.DRIVE_FOLDER_ID],
+            driveAccountEmail = prefs[Keys.DRIVE_ACCOUNT_EMAIL],
             checkUpdatesOnLaunch = prefs[Keys.CHECK_UPDATES_ON_LAUNCH] ?: true,
-            githubToken = prefs[Keys.GITHUB_TOKEN],
         )
     }
 
@@ -56,6 +57,7 @@ class LensPreferences(private val context: Context) {
             if (!connected) {
                 it[Keys.DRIVE_AUTO_SYNC] = false
                 it.remove(Keys.DRIVE_FOLDER_ID)
+                it.remove(Keys.DRIVE_ACCOUNT_EMAIL)
             }
         }
     }
@@ -78,18 +80,22 @@ class LensPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setDriveAccountEmail(email: String?) {
+        val cleaned = email?.trim().orEmpty()
+        context.lensDataStore.edit {
+            if (cleaned.isEmpty()) {
+                it.remove(Keys.DRIVE_ACCOUNT_EMAIL)
+            } else {
+                it[Keys.DRIVE_ACCOUNT_EMAIL] = cleaned
+            }
+        }
+    }
+
     suspend fun setCheckUpdatesOnLaunch(enabled: Boolean) {
         context.lensDataStore.edit { it[Keys.CHECK_UPDATES_ON_LAUNCH] = enabled }
     }
 
-    suspend fun setGithubToken(token: String?) {
-        val cleaned = token?.trim().orEmpty()
-        context.lensDataStore.edit {
-            if (cleaned.isEmpty()) {
-                it.remove(Keys.GITHUB_TOKEN)
-            } else {
-                it[Keys.GITHUB_TOKEN] = cleaned
-            }
-        }
+    suspend fun clearLegacyGithubToken() {
+        context.lensDataStore.edit { it.remove(Keys.LEGACY_GITHUB_TOKEN) }
     }
 }

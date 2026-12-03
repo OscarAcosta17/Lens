@@ -68,7 +68,7 @@ class LibraryViewModel(
             viewModelScope.launch {
                 val userSettings = runCatching { preferences.settings.first() }.getOrNull()
                 if (userSettings?.checkUpdatesOnLaunch == true) {
-                    val result = GitHubUpdater.checkForUpdate(githubToken = userSettings.githubToken)
+                    val result = GitHubUpdater.checkForUpdate()
                     if (result is UpdateCheckResult.UpdateAvailable) {
                         availableUpdateTag.value = result.release.tagName
                     }

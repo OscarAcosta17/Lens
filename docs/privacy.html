@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidad — Lens</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #18202a;
+      --border: #283545;
+      --text: #eef3f8;
+      --muted: #9eb0c4;
+      --accent: #38bdf8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --border: #dce4ee;
+        --text: #111827;
+        --muted: #4b5563;
+        --accent: #0284c7;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-top: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.9rem; }
+    h2 { margin: 0 0 10px; font-size: 1.2rem; }
+    p, li { color: var(--muted); }
+    strong { color: var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    .meta { color: var(--muted); font-size: 0.92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p><a href="./">← Volver a Lens</a></p>
+    <h1>Política de Privacidad de Lens</h1>
+    <p class="meta">Última actualización: diciembre de 2026 · Aplicación Android: <code>com.oscar.lens</code></p>
+
+    <section class="card">
+      <h2>1. Procesamiento 100% local en tu dispositivo</h2>
+      <p>
+        <strong>Lens</strong> no utiliza servidores propios, no muestra publicidad, no incluye rastreadores ni recoge métricas o telemetría de uso.
+      </p>
+      <ul>
+        <li><strong>Cámara e imágenes:</strong> todas las capturas, recortes, filtros OpenCV y exportaciones PDF/JPG se procesan exclusivamente en tu dispositivo y se almacenan localmente en la base de datos y almacenamiento privado de la app.</li>
+        <li><strong>Reconocimiento de texto (OCR):</strong> se ejecuta completamente offline en el dispositivo mediante Google ML Kit en local, sin enviar imágenes ni texto a la nube.</li>
+        <li><strong>Limpieza de metadatos:</strong> las exportaciones eliminan automáticamente metadatos EXIF y coordenadas GPS.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>2. Uso de Google Drive (permiso limitado <code>drive.file</code>)</h2>
+      <p>
+        La vinculación con Google Drive es <strong>completamente opcional</strong>. Si decides vincular tu cuenta desde Configuración:
+      </p>
+      <ul>
+        <li><strong>Permiso mínimo:</strong> Lens solicita únicamente el alcance <code>https://www.googleapis.com/auth/drive.file</code> y la consulta básica del correo de la cuenta vinculada para mostrarlo en Configuración.</li>
+        <li><strong>Acceso aislado:</strong> Lens solo crea la carpeta <code>Lens/</code> y sube o actualiza los documentos PDF que tú hayas escaneado cuando solicitas sincronizarlos o tienes activa la subida automática. <strong>Lens nunca lee, lista, modifica ni elimina otros archivos de tu Google Drive.</strong></li>
+        <li><strong>Cumplimiento de Uso Limitado (Limited Use):</strong> el uso y la transferencia de información recibida de las APIs de Google por parte de Lens cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Política de Datos de Usuario de los Servicios API de Google</a>, incluidos los requisitos de Uso Limitado. Tus datos y documentos nunca se venden, comparten con terceros ni se usan para entrenar modelos o publicidad.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Comprobación de actualizaciones</h2>
+      <p>
+        Si activas las actualizaciones automáticas o pulsas buscar actualizaciones, la app realiza una consulta HTTPS de solo lectura a la API pública de GitHub Releases (<code>OscarAcosta17/Lens</code>) para verificar si existe una versión más reciente.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>4. Revocación y eliminación de datos</h2>
+      <ul>
+        <li>Puedes desvincular Google Drive en cualquier momento desde <strong>Configuración → Google Drive → Desvincular</strong> o revocar el acceso en <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Permisos de tu cuenta de Google</a>.</li>
+        <li>Puedes eliminar tus documentos locales desde la app o desinstalando la aplicación.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Contacto / Privacy Policy (English summary)</h2>
+      <p>
+        <strong>English summary:</strong> Lens processes all scans, filters, and OCR offline on your device without ads or telemetry. Optional Google Drive backup uses only the non-sensitive <code>drive.file</code> scope to save exported PDFs inside the app-created <code>Lens/</code> folder and strictly adheres to the Google API Services User Data Policy (Limited Use). No user data is collected, sold, or shared with third parties.
+      </p>
+      <p>
+        Consultas o soporte: <a href="https://github.com/OscarAcosta17/Lens/issues">https://github.com/OscarAcosta17/Lens/issues</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>

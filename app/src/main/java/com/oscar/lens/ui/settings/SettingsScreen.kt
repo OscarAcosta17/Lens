@@ -1,8 +1,6 @@
 package com.oscar.lens.ui.settings
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,26 +12,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -48,7 +39,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,17 +51,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -86,7 +72,6 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val extras by viewModel.extras.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showTokenDialog by remember { mutableStateOf(false) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -140,7 +125,7 @@ fun SettingsScreen(
             }
 
             item {
-                SectionHeader("Google Drive (Permiso mínimo drive.file)")
+                SectionHeader("Google Drive")
                 SettingsGroupCard {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         ListItem(
@@ -156,45 +141,35 @@ fun SettingsScreen(
                                 )
                             },
                             headlineContent = {
-                                Text(if (settings.driveConnected) "Cuenta conectada" else "No conectado")
+                                Text(
+                                    if (settings.driveConnected) {
+                                        settings.driveAccountEmail ?: "Cuenta vinculada"
+                                    } else {
+                                        "Sin vincular"
+                                    },
+                                )
                             },
                             supportingContent = {
-                                Text("Acceso aislado únicamente a la carpeta Lens/ creada por la app")
+                                Text(
+                                    if (settings.driveConnected) {
+                                        "Respaldo automático en tu carpeta Lens/ de Google Drive"
+                                    } else {
+                                        "Vincula tu cuenta para respaldar tus PDFs en tu carpeta Lens/"
+                                    },
+                                )
                             },
                             trailingContent = {
                                 if (settings.driveConnected) {
                                     TextButton(onClick = viewModel::disconnectDrive) {
-                                        Text("Desconectar")
+                                        Text("Desvincular")
                                     }
                                 } else {
                                     Button(onClick = { viewModel.connectDrive(activity) }) {
-                                        Text("Conectar")
+                                        Text("Vincular")
                                     }
                                 }
                             },
                         )
-
-                        if (!settings.driveConnected) {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "También puedes guardar PDFs directo en Drive desde cada documento sin configurar API.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TextButton(onClick = viewModel::openDriveSetupGuide) {
-                                    Text("Guía OAuth y SHA-1")
-                                }
-                            }
-                        }
 
                         if (settings.driveConnected) {
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -252,7 +227,7 @@ fun SettingsScreen(
             }
 
             item {
-                SectionHeader("Actualizaciones (GitHub Releases)")
+                SectionHeader("Actualizaciones")
                 SettingsGroupCard {
                     Column {
                         ToggleRow(
@@ -261,29 +236,6 @@ fun SettingsScreen(
                             subtitle = "Comprueba silenciosamente nuevas versiones en GitHub",
                             checked = settings.checkUpdatesOnLaunch,
                             onCheckedChange = viewModel::setCheckUpdatesOnLaunch,
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        val hasToken = !settings.githubToken.isNullOrBlank()
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = {
-                                TintedIconBadge(icon = Icons.Outlined.Key, active = hasToken)
-                            },
-                            headlineContent = { Text("Token de GitHub (repo privado)") },
-                            supportingContent = {
-                                Text(
-                                    if (hasToken) {
-                                        "Configurado (solo lectura en OscarAcosta17/Lens)"
-                                    } else {
-                                        "Requerido para buscar y descargar desde repo privado"
-                                    },
-                                )
-                            },
-                            trailingContent = {
-                                TextButton(onClick = { showTokenDialog = true }) {
-                                    Text(if (hasToken) "Editar" else "Configurar")
-                                }
-                            },
                         )
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         ListItem(
@@ -295,7 +247,7 @@ fun SettingsScreen(
                                     is UpdateUiState.UpToDate -> Text("Ya tienes la última versión (${st.version})")
                                     is UpdateUiState.Error -> Text("Error: ${st.message}")
                                     is UpdateUiState.Available -> Text("Disponible: ${st.release.tagName}")
-                                    else -> Text("Repositorio: OscarAcosta17/Lens")
+                                    else -> Text("Repositorio público: OscarAcosta17/Lens")
                                 }
                             },
                             trailingContent = {
@@ -410,160 +362,6 @@ fun SettingsScreen(
         }
 
         else -> Unit
-    }
-
-    if (showTokenDialog) {
-        var tokenInput by remember(settings.githubToken) {
-            mutableStateOf(settings.githubToken.orEmpty())
-        }
-        val hasExisting = !settings.githubToken.isNullOrBlank()
-        AlertDialog(
-            onDismissRequest = { showTokenDialog = false },
-            title = { Text("Token de GitHub (solo lectura)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Crea un Fine-grained PAT en GitHub con permiso único 'Contents: Read-only' sobre OscarAcosta17/Lens.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = { tokenInput = it },
-                        label = { Text("github_pat_...") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.setGithubToken(tokenInput)
-                        showTokenDialog = false
-                    },
-                    enabled = tokenInput.isNotBlank(),
-                ) {
-                    Text("Guardar")
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (hasExisting) {
-                        TextButton(
-                            onClick = {
-                                viewModel.setGithubToken(null)
-                                showTokenDialog = false
-                            },
-                        ) {
-                            Text("Quitar")
-                        }
-                    }
-                    TextButton(onClick = { showTokenDialog = false }) {
-                        Text("Cancelar")
-                    }
-                }
-            },
-        )
-    }
-
-    val driveSetupError = extras.driveSetupErrorMessage
-    if (driveSetupError != null) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissDriveSetupDialog,
-            title = { Text("Configuración de Google Drive (drive.file)") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    ) {
-                        Text(
-                            text = driveSetupError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
-
-                    Text(
-                        text = "Paquete Android:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = viewModel.appPackageName,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    )
-
-                    Text(
-                        text = "SHA-1 de firma de esta app:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = viewModel.signingSha1,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Lens SHA-1", viewModel.signingSha1))
-                                    viewModel.showMessage("SHA-1 copiado al portapapeles")
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentCopy,
-                                    contentDescription = "Copiar SHA-1",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Pasos en Google Cloud Console:\n" +
-                            "1. Habilita 'Google Drive API' en tu proyecto.\n" +
-                            "2. En Pantalla de consentimiento OAuth, agrega tu Gmail en 'Usuarios de prueba'.\n" +
-                            "3. En Credenciales → Crear ID de cliente OAuth → Android, pega el paquete y este SHA-1.\n" +
-                            "4. Vuelve a Lens y toca 'Conectar'.\n\n" +
-                            "Tip: sin configurar nada en Google Cloud ya puedes usar 'Guardar PDF en Google Drive / Nube' al exportar cualquier documento.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.dismissDriveSetupDialog()
-                        viewModel.connectDrive(activity)
-                    },
-                ) {
-                    Text("Reintentar conexión")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissDriveSetupDialog) {
-                    Text("Cerrar")
-                }
-            },
-        )
     }
 }
 
