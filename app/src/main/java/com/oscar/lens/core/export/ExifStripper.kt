@@ -39,8 +39,8 @@ object ExifStripper {
     fun writeCleanJpeg(
         sourcePath: String,
         outputFile: File,
-        maxLongEdge: Int = 2400,
-        quality: Int = 92,
+        maxLongEdge: Int = 3200,
+        quality: Int = 95,
     ) {
         val bitmap = BitmapDecoder.decodeSampledWithExif(sourcePath, maxLongEdge)
         try {

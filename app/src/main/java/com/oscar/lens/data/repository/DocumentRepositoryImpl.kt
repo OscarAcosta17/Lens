@@ -323,10 +323,10 @@ class DocumentRepositoryImpl(
             maxLongEdge = ImageFilterEngine.FINAL_MAX_EDGE,
         )
         try {
-            storage.saveBitmapAtomic(renderedFile, rendered, quality = 90)
+            storage.saveBitmapAtomic(renderedFile, rendered, quality = 95)
             val thumb = filterEngine.createThumbnail(rendered, ImageFilterEngine.THUMB_MAX_EDGE)
             try {
-                storage.saveBitmapAtomic(thumbFile, thumb, quality = 80)
+                storage.saveBitmapAtomic(thumbFile, thumb, quality = 85)
             } finally {
                 if (!thumb.isRecycled) thumb.recycle()
             }

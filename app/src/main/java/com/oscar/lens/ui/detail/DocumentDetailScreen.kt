@@ -86,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.oscar.lens.core.export.DocumentExporter
 import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.ScanPage
 import java.io.File
@@ -103,16 +104,26 @@ fun DocumentDetailScreen(
     val context = LocalContext.current
     val detail by viewModel.detail.collectAsState()
     val folders by viewModel.folders.collectAsState()
+    val isDriveConnected by viewModel.isDriveConnected.collectAsState()
     val isExporting by viewModel.isExporting.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var showDriveChoiceDialog by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showFolder by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     var zoomedPage by remember { mutableStateOf<ScanPage?>(null) }
+
+    val saveToCloudLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.savePdfToUri(uri)
+        }
+    }
 
     LaunchedEffect(statusMessage) {
         val msg = statusMessage ?: return@LaunchedEffect
@@ -236,7 +247,13 @@ fun DocumentDetailScreen(
                             Text("Compartir")
                         }
                         TextButton(
-                            onClick = { viewModel.uploadToDrive(onRequireDriveSetup = onOpenSettings) },
+                            onClick = {
+                                if (isDriveConnected) {
+                                    viewModel.uploadToDrive(onRequireDriveSetup = onOpenSettings)
+                                } else {
+                                    showDriveChoiceDialog = true
+                                }
+                            },
                             enabled = !isExporting,
                         ) {
                             Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -530,6 +547,45 @@ fun DocumentDetailScreen(
         )
     }
 
+    if (showDriveChoiceDialog && currentDoc != null) {
+        AlertDialog(
+            onDismissRequest = { showDriveChoiceDialog = false },
+            title = { Text("Guardar en Google Drive") },
+            text = {
+                Text(
+                    text = "Puedes guardar el PDF directamente en tu carpeta de Google Drive mediante el selector del sistema (sin configuración), o vincular tu cuenta para sincronización automática.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDriveChoiceDialog = false
+                        val fileName = "${DocumentExporter.sanitizeFilename(currentDoc.title)}.pdf"
+                        saveToCloudLauncher.launch(fileName)
+                    },
+                ) {
+                    Text("Guardar ahora")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            showDriveChoiceDialog = false
+                            onOpenSettings()
+                        },
+                    ) {
+                        Text("Configurar auto-sync")
+                    }
+                    TextButton(onClick = { showDriveChoiceDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            },
+        )
+    }
+
     if (showExportSheet) {
         ModalBottomSheet(onDismissRequest = { showExportSheet = false }) {
             Column(
@@ -541,6 +597,16 @@ fun DocumentDetailScreen(
                     text = "Exportar y Respaldar",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                ListItem(
+                    leadingContent = { Icon(Icons.Outlined.CloudUpload, contentDescription = null) },
+                    headlineContent = { Text("Guardar PDF en Google Drive / Nube") },
+                    supportingContent = { Text("Elige cualquier carpeta en Google Drive sin configurar API") },
+                    modifier = Modifier.clickableOnce {
+                        showExportSheet = false
+                        val title = currentDoc?.title ?: "Documento_Lens"
+                        saveToCloudLauncher.launch("${DocumentExporter.sanitizeFilename(title)}.pdf")
+                    },
                 )
                 ListItem(
                     leadingContent = { Icon(Icons.Outlined.PictureAsPdf, contentDescription = null) },

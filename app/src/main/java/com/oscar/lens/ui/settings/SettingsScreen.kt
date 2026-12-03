@@ -1,6 +1,10 @@
 package com.oscar.lens.ui.settings
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,14 +22,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
@@ -62,6 +69,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -73,6 +82,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val settings by viewModel.settings.collectAsState()
     val extras by viewModel.extras.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -81,11 +92,7 @@ fun SettingsScreen(
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.onDriveConsentResult(result.data)
-        } else {
-            viewModel.onDriveConsentResult(null)
-        }
+        viewModel.onDriveConsentResult(activity, result.resultCode, result.data)
     }
 
     LaunchedEffect(extras.pendingDriveConsent) {
@@ -176,12 +183,34 @@ fun SettingsScreen(
                                         Text("Desconectar")
                                     }
                                 } else {
-                                    Button(onClick = viewModel::connectDrive) {
+                                    Button(onClick = { viewModel.connectDrive(activity) }) {
                                         Text("Conectar")
                                     }
                                 }
                             },
                         )
+
+                        if (!settings.driveConnected) {
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "También puedes guardar PDFs directo en Drive desde cada documento sin configurar API.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(onClick = viewModel::openDriveSetupGuide) {
+                                    Text("Guía OAuth y SHA-1")
+                                }
+                            }
+                        }
 
                         if (settings.driveConnected) {
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -453,6 +482,112 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+
+    val driveSetupError = extras.driveSetupErrorMessage
+    if (driveSetupError != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDriveSetupDialog,
+            title = { Text("Configuración de Google Drive (drive.file)") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    ) {
+                        Text(
+                            text = driveSetupError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+
+                    Text(
+                        text = "Paquete Android:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = viewModel.appPackageName,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+
+                    Text(
+                        text = "SHA-1 de firma de esta app:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = viewModel.signingSha1,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Lens SHA-1", viewModel.signingSha1))
+                                    viewModel.showMessage("SHA-1 copiado al portapapeles")
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copiar SHA-1",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Pasos en Google Cloud Console:\n" +
+                            "1. Habilita 'Google Drive API' en tu proyecto.\n" +
+                            "2. En Pantalla de consentimiento OAuth, agrega tu Gmail en 'Usuarios de prueba'.\n" +
+                            "3. En Credenciales → Crear ID de cliente OAuth → Android, pega el paquete y este SHA-1.\n" +
+                            "4. Vuelve a Lens y toca 'Conectar'.\n\n" +
+                            "Tip: sin configurar nada en Google Cloud ya puedes usar 'Guardar PDF en Google Drive / Nube' al exportar cualquier documento.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissDriveSetupDialog()
+                        viewModel.connectDrive(activity)
+                    },
+                ) {
+                    Text("Reintentar conexión")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDriveSetupDialog) {
+                    Text("Cerrar")
+                }
+            },
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? {
+    return when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 }
 

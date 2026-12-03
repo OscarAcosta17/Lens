@@ -1,5 +1,6 @@
 package com.oscar.lens.ui.settings
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -7,8 +8,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.BuildConfig
 import com.oscar.lens.core.security.BiometricLockHelper
+import com.oscar.lens.core.security.SigningInfoHelper
 import com.oscar.lens.core.sync.DriveAuthManager
 import com.oscar.lens.core.sync.DriveAuthOutcome
+import com.oscar.lens.core.sync.DriveConsentResult
 import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.updater.GitHubUpdater
 import com.oscar.lens.core.updater.ReleaseAsset
@@ -48,6 +51,7 @@ data class SettingsScreenExtras(
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val statusMessage: String? = null,
     val pendingDriveConsent: PendingIntent? = null,
+    val driveSetupErrorMessage: String? = null,
 )
 
 class SettingsViewModel(
@@ -65,6 +69,13 @@ class SettingsViewModel(
 
     val canUseBiometrics: Boolean
         get() = BiometricLockHelper.canAuthenticate(appContext)
+
+    val appPackageName: String
+        get() = appContext.packageName
+
+    val signingSha1: String by lazy {
+        SigningInfoHelper.getSigningSha1(appContext)
+    }
 
     init {
         refreshCacheSize()
@@ -118,18 +129,28 @@ class SettingsViewModel(
         }
     }
 
-    fun connectDrive() {
+    fun connectDrive(activity: Activity? = null) {
         viewModelScope.launch {
-            when (val outcome = DriveAuthManager.requestAuthorization(appContext)) {
+            val authContext: Context = activity ?: appContext
+            when (val outcome = DriveAuthManager.requestAuthorization(authContext)) {
                 is DriveAuthOutcome.Authorized -> {
                     preferences.setDriveConnected(true)
-                    _extras.update { it.copy(statusMessage = "Google Drive conectado (scope drive.file)") }
+                    _extras.update {
+                        it.copy(
+                            statusMessage = "Google Drive conectado (scope drive.file)",
+                            driveSetupErrorMessage = null,
+                        )
+                    }
                 }
                 is DriveAuthOutcome.NeedsResolution -> {
                     _extras.update { it.copy(pendingDriveConsent = outcome.pendingIntent) }
                 }
                 is DriveAuthOutcome.Failed -> {
-                    _extras.update { it.copy(statusMessage = outcome.message) }
+                    if (outcome.isOAuthConfigError) {
+                        _extras.update { it.copy(driveSetupErrorMessage = outcome.message) }
+                    } else {
+                        _extras.update { it.copy(statusMessage = outcome.message) }
+                    }
                 }
             }
         }
@@ -139,16 +160,52 @@ class SettingsViewModel(
         _extras.update { it.copy(pendingDriveConsent = null) }
     }
 
-    fun onDriveConsentResult(intent: Intent?) {
-        val token = DriveAuthManager.parseAuthorizationResult(appContext, intent)
+    fun onDriveConsentResult(activity: Activity?, resultCode: Int, intent: Intent?) {
+        val authContext: Context = activity ?: appContext
+        val result = DriveAuthManager.parseAuthorizationResult(authContext, resultCode, intent)
         viewModelScope.launch {
-            if (!token.isNullOrBlank()) {
-                preferences.setDriveConnected(true)
-                _extras.update { it.copy(statusMessage = "Google Drive autorizado correctamente") }
-            } else {
-                _extras.update { it.copy(statusMessage = "Autorización de Drive cancelada") }
+            when (result) {
+                is DriveConsentResult.Success -> {
+                    preferences.setDriveConnected(true)
+                    _extras.update {
+                        it.copy(
+                            statusMessage = "Google Drive autorizado correctamente",
+                            driveSetupErrorMessage = null,
+                        )
+                    }
+                }
+                is DriveConsentResult.Cancelled -> {
+                    _extras.update {
+                        it.copy(
+                            statusMessage = "Autorización cancelada (si no apareció el selector de cuentas, revisa la guía OAuth/SHA-1)",
+                        )
+                    }
+                }
+                is DriveConsentResult.Failed -> {
+                    if (result.isOAuthConfigError) {
+                        _extras.update { it.copy(driveSetupErrorMessage = result.message) }
+                    } else {
+                        _extras.update { it.copy(statusMessage = result.message) }
+                    }
+                }
             }
         }
+    }
+
+    fun openDriveSetupGuide() {
+        _extras.update {
+            it.copy(
+                driveSetupErrorMessage = "Para activar la subida automática a Drive (drive.file), registra esta app en Google Cloud Console con los datos de abajo.",
+            )
+        }
+    }
+
+    fun dismissDriveSetupDialog() {
+        _extras.update { it.copy(driveSetupErrorMessage = null) }
+    }
+
+    fun showMessage(message: String) {
+        _extras.update { it.copy(statusMessage = message) }
     }
 
     fun disconnectDrive() {

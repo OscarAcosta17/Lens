@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +50,10 @@ class DocumentDetailViewModel(
 
     val folders: StateFlow<List<Folder>> = repository.observeFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val isDriveConnected: StateFlow<Boolean> = preferences.settings
+        .map { it.driveConnected }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
@@ -156,6 +161,24 @@ class DocumentDetailViewModel(
                 _statusMessage.value = "PDF guardado en Descargas/Lens"
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "Error al exportar PDF"
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    fun savePdfToUri(uri: Uri) {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                withContext(Dispatchers.IO) {
+                    exporter.exportPdfToUri(doc, uri)
+                }
+                _statusMessage.value = "PDF guardado correctamente"
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al guardar el PDF"
             } finally {
                 _isExporting.value = false
             }

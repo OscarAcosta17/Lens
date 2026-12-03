@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
 class DocumentExporter(private val context: Context) {
 
     companion object {
-        private const val PDF_TARGET_WIDTH_PX = 1240
-        private const val PDF_SOURCE_MAX_EDGE = 2000
+        private const val PDF_TARGET_WIDTH_PX = 1654
+        private const val PDF_SOURCE_MAX_EDGE = 3200
         private val INVALID_FILENAME_CHARS = Regex("""[\\/:*?"<>|\x00-\x1F]""")
         private val WHITESPACE_RUN = Regex("""\s+""")
 
@@ -104,6 +104,20 @@ class DocumentExporter(private val context: Context) {
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             return uri
+        } finally {
+            tempPdf.delete()
+        }
+    }
+
+    fun exportPdfToUri(detail: DocumentDetail, destinationUri: Uri) {
+        val baseName = sanitizeFilename(detail.title)
+        val tempPdf = File(exportsDir, "${baseName}_saf.pdf")
+        try {
+            exportPdfToFile(detail, tempPdf)
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                tempPdf.inputStream().use { input -> input.copyTo(out) }
+                out.flush()
+            } ?: error("No se pudo abrir el destino seleccionado para guardar el PDF")
         } finally {
             tempPdf.delete()
         }
