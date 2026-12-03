@@ -37,8 +37,8 @@ android {
         applicationId = "com.oscar.lens"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,6 +134,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.opencv.android)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
 

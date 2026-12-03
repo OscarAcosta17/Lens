@@ -1,11 +1,13 @@
 package com.oscar.lens.data.repository
 
+import com.oscar.lens.core.ocr.OcrEngine
 import com.oscar.lens.core.vision.ImageFilterEngine
 import com.oscar.lens.data.local.db.DocumentEntity
 import com.oscar.lens.data.local.db.DocumentTagCrossRef
 import com.oscar.lens.data.local.db.DocumentWithRelations
 import com.oscar.lens.data.local.db.FolderEntity
 import com.oscar.lens.data.local.db.LensDao
+import com.oscar.lens.data.local.db.OcrJsonCodec
 import com.oscar.lens.data.local.db.PageEntity
 import com.oscar.lens.data.local.db.RecipeJsonCodec
 import com.oscar.lens.data.local.db.TagEntity
@@ -17,6 +19,7 @@ import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.EditRecipe
 import com.oscar.lens.domain.model.FilterType
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.PageOcrData
 import com.oscar.lens.domain.model.ScanPage
 import com.oscar.lens.domain.model.StagedCapture
 import com.oscar.lens.domain.model.Tag
@@ -33,6 +36,7 @@ class DocumentRepositoryImpl(
     private val dao: LensDao,
     private val storage: ScanFileStorage,
     private val filterEngine: ImageFilterEngine,
+    private val ocrEngine: OcrEngine? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DocumentRepository {
 
@@ -158,6 +162,7 @@ class DocumentRepositoryImpl(
             renderedFile = renderedFile,
             thumbFile = thumbFile,
         )
+        val ocrData = extractOcrSafe(renderedFile.absolutePath)
 
         val updated = page.copy(
             quadJson = RecipeJsonCodec.encodeQuad(newRecipe.quad),
@@ -166,9 +171,22 @@ class DocumentRepositoryImpl(
             brightness = newRecipe.brightness.coerceIn(-1f, 1f),
             contrast = newRecipe.contrast.coerceIn(0.5f, 2.0f),
             updatedAt = now,
+            ocrText = ocrData?.fullText?.ifBlank { null } ?: page.ocrText,
+            ocrLinesJson = if (ocrData != null) OcrJsonCodec.encodeLines(ocrData.lines) else page.ocrLinesJson,
         )
         dao.updatePage(updated)
         dao.touchDocument(page.documentId, now)
+    }
+
+    override suspend fun updatePageOcr(
+        pageId: String,
+        ocrData: PageOcrData,
+    ) = withContext(ioDispatcher) {
+        dao.updatePageOcr(
+            pageId = pageId,
+            ocrText = ocrData.fullText.ifBlank { null },
+            ocrLinesJson = OcrJsonCodec.encodeLines(ocrData.lines),
+        )
     }
 
     override suspend fun reorderPages(
@@ -276,7 +294,7 @@ class DocumentRepositoryImpl(
         }
     }
 
-    private fun materializePage(
+    private suspend fun materializePage(
         documentId: String,
         pageIndex: Int,
         capture: StagedCapture,
@@ -294,6 +312,7 @@ class DocumentRepositoryImpl(
             renderedFile = renderedDest,
             thumbFile = thumbDest,
         )
+        val ocrData = extractOcrSafe(renderedDest.absolutePath)
 
         return PageEntity(
             id = pageId,
@@ -308,7 +327,14 @@ class DocumentRepositoryImpl(
             brightness = capture.recipe.brightness.coerceIn(-1f, 1f),
             contrast = capture.recipe.contrast.coerceIn(0.5f, 2.0f),
             updatedAt = now,
+            ocrText = ocrData?.fullText?.ifBlank { null },
+            ocrLinesJson = ocrData?.let { OcrJsonCodec.encodeLines(it.lines) },
         )
+    }
+
+    private suspend fun extractOcrSafe(renderedPath: String): PageOcrData? {
+        val engine = ocrEngine ?: return null
+        return runCatching { engine.recognizeFile(renderedPath) }.getOrNull()
     }
 
     private fun renderAndSaveOutputs(
@@ -350,6 +376,9 @@ class DocumentRepositoryImpl(
             createdAt = document.createdAt,
             updatedAt = document.updatedAt,
             deletedAt = document.deletedAt,
+            ocrSearchableText = sortedPages.mapNotNull { it.ocrText }
+                .filter { it.isNotBlank() }
+                .joinToString("\n"),
         )
     }
 
@@ -386,6 +415,8 @@ class DocumentRepositoryImpl(
                 contrast = contrast,
             ),
             updatedAt = updatedAt,
+            ocrText = ocrText,
+            ocrLines = OcrJsonCodec.decodeLines(ocrLinesJson),
         )
     }
 }

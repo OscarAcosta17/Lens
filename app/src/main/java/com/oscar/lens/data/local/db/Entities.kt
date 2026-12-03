@@ -71,6 +71,8 @@ data class PageEntity(
     val brightness: Float,
     val contrast: Float,
     val updatedAt: Long,
+    val ocrText: String? = null,
+    val ocrLinesJson: String? = null,
 )
 
 @Entity(

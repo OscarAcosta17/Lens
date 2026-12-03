@@ -110,4 +110,61 @@ class EditorViewModelTest {
         assertThat(updated.recipe.brightness).isWithin(0.001f).of(0.25f)
         assertThat(updated.recipe.contrast).isWithin(0.001f).of(1.4f)
     }
+
+    @Test
+    fun `applyCurrentFilterToAllPages copies tone settings while preserving each quad`() = runTest {
+        val batchStore = ScanBatchStore()
+        val quad1 = QuadPoints(
+            topLeft = NormalizedPoint(0.05f, 0.05f),
+            topRight = NormalizedPoint(0.45f, 0.05f),
+            bottomRight = NormalizedPoint(0.45f, 0.95f),
+            bottomLeft = NormalizedPoint(0.05f, 0.95f),
+        )
+        val quad2 = QuadPoints(
+            topLeft = NormalizedPoint(0.55f, 0.05f),
+            topRight = NormalizedPoint(0.95f, 0.05f),
+            bottomRight = NormalizedPoint(0.95f, 0.95f),
+            bottomLeft = NormalizedPoint(0.55f, 0.95f),
+        )
+        batchStore.startNewBatch(mode = CaptureMode.BOOK)
+        batchStore.addCaptures(
+            listOf(
+                com.oscar.lens.domain.model.StagedCapture(
+                    id = "c1",
+                    originalPath = "/tmp/p1.jpg",
+                    recipe = EditRecipe(quad = quad1, rotationDegrees = 0, filterType = FilterType.ORIGINAL),
+                ),
+                com.oscar.lens.domain.model.StagedCapture(
+                    id = "c2",
+                    originalPath = "/tmp/p2.jpg",
+                    recipe = EditRecipe(quad = quad2, rotationDegrees = 90, filterType = FilterType.ORIGINAL),
+                ),
+            ),
+        )
+
+        val vm = EditorViewModel(
+            repository = repository,
+            detector = FakeDocumentDetector(),
+            filterEngine = ImageFilterEngine(),
+            batchStore = batchStore,
+            existingPageId = null,
+            ioDispatcher = testDispatcher,
+            defaultDispatcher = testDispatcher,
+        )
+
+        vm.selectFilter(FilterType.BW_CRISP)
+        vm.setBrightness(0.2f)
+        vm.setContrast(1.3f)
+        vm.applyCurrentFilterToAllPages()
+
+        val pages = vm.uiState.value.pages
+        assertThat(pages).hasSize(2)
+        assertThat(pages[0].recipe.filterType).isEqualTo(FilterType.BW_CRISP)
+        assertThat(pages[1].recipe.filterType).isEqualTo(FilterType.BW_CRISP)
+        assertThat(pages[1].recipe.brightness).isWithin(0.001f).of(0.2f)
+        assertThat(pages[1].recipe.contrast).isWithin(0.001f).of(1.3f)
+        assertThat(pages[1].recipe.quad).isEqualTo(quad2)
+        assertThat(pages[1].recipe.rotationDegrees).isEqualTo(90)
+        assertThat(batchStore.batch.value.captures[1].recipe.filterType).isEqualTo(FilterType.BW_CRISP)
+    }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -80,6 +81,12 @@ fun EditorScreen(
         val msg = uiState.errorMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.clearError()
+    }
+
+    LaunchedEffect(uiState.statusMessage) {
+        val msg = uiState.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearStatusMessage()
     }
 
     Scaffold(
@@ -268,6 +275,28 @@ fun EditorScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
+                            if (uiState.pages.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    TextButton(onClick = viewModel::applyCurrentFilterToAllPages) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DoneAll,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Aplicar a todas (${uiState.pages.size})",
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

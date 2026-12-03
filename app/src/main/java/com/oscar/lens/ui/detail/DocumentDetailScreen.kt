@@ -1,5 +1,9 @@
 package com.oscar.lens.ui.detail
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -39,7 +46,9 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -106,6 +115,8 @@ fun DocumentDetailScreen(
     val folders by viewModel.folders.collectAsState()
     val isDriveConnected by viewModel.isDriveConnected.collectAsState()
     val isExporting by viewModel.isExporting.collectAsState()
+    val isRunningOcr by viewModel.isRunningOcr.collectAsState()
+    val ocrDialog by viewModel.ocrDialog.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -151,7 +162,7 @@ fun DocumentDetailScreen(
                     }
                 },
                 actions = {
-                    if (isExporting) {
+                    if (isExporting || isRunningOcr) {
                         CircularProgressIndicator(
                             modifier = Modifier
                                 .padding(horizontal = 8.dp)
@@ -160,7 +171,7 @@ fun DocumentDetailScreen(
                         )
                     } else {
                         IconButton(onClick = { showExportSheet = true }) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Exportar o compartir")
+                            Icon(Icons.Outlined.Download, contentDescription = "Exportar y respaldar")
                         }
                     }
                     IconButton(
@@ -186,6 +197,14 @@ fun DocumentDetailScreen(
                                 onClick = {
                                     menuOpen = false
                                     showExportSheet = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Extraer texto completo (OCR)") },
+                                leadingIcon = { Icon(Icons.Outlined.TextSnippet, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    viewModel.extractAllPagesOcr()
                                 },
                             )
                             DropdownMenuItem(
@@ -231,20 +250,20 @@ fun DocumentDetailScreen(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     actions = {
                         TextButton(
+                            onClick = { viewModel.sharePdf(context) },
+                            enabled = !isExporting,
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Compartir PDF")
+                        }
+                        TextButton(
                             onClick = { viewModel.savePdfToDownloads() },
                             enabled = !isExporting,
                         ) {
                             Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("PDF")
-                        }
-                        TextButton(
-                            onClick = { showExportSheet = true },
-                            enabled = !isExporting,
-                        ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Compartir")
                         }
                         TextButton(
                             onClick = {
@@ -257,7 +276,7 @@ fun DocumentDetailScreen(
                             enabled = !isExporting,
                         ) {
                             Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("Drive")
                         }
                     },
@@ -361,51 +380,70 @@ fun DocumentDetailScreen(
                                     },
                             )
 
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column {
-                                    Text(
-                                        text = "Página ${index + 1}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = "Filtro: ${page.recipe.filterType.displayName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Página ${index + 1}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "Filtro: ${page.recipe.filterType.displayName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (doc.pages.size > 1) {
+                                            IconButton(
+                                                onClick = { viewModel.movePage(index, -1) },
+                                                enabled = index > 0,
+                                            ) {
+                                                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Subir página")
+                                            }
+                                            IconButton(
+                                                onClick = { viewModel.movePage(index, +1) },
+                                                enabled = index < doc.pages.lastIndex,
+                                            ) {
+                                                Icon(Icons.Outlined.ArrowDownward, contentDescription = "Bajar página")
+                                            }
+                                        }
+                                        IconButton(onClick = { viewModel.deletePage(page.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Eliminar página",
+                                            )
+                                        }
+                                    }
                                 }
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (doc.pages.size > 1) {
-                                        IconButton(
-                                            onClick = { viewModel.movePage(index, -1) },
-                                            enabled = index > 0,
-                                        ) {
-                                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Subir página")
-                                        }
-                                        IconButton(
-                                            onClick = { viewModel.movePage(index, +1) },
-                                            enabled = index < doc.pages.lastIndex,
-                                        ) {
-                                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "Bajar página")
-                                        }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        onClick = { viewModel.openOrExtractPageOcr(page.id) },
+                                        enabled = !isRunningOcr,
+                                    ) {
+                                        Icon(Icons.Outlined.TextSnippet, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Texto (OCR)")
                                     }
                                     TextButton(onClick = { onEditPage(page.id) }) {
                                         Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Re-editar")
-                                    }
-                                    IconButton(onClick = { viewModel.deletePage(page.id) }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = "Eliminar página",
-                                        )
                                     }
                                 }
                             }
@@ -653,6 +691,68 @@ fun DocumentDetailScreen(
                 )
             }
         }
+    }
+
+    val activeOcr = ocrDialog
+    if (activeOcr != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissOcrDialog,
+            title = { Text(activeOcr.title) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = activeOcr.text,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText(activeOcr.title, activeOcr.text))
+                        viewModel.showStatus("Texto copiado al portapapeles")
+                    },
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Copiar")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (activeOcr.pageId != null) {
+                        IconButton(
+                            onClick = { viewModel.openOrExtractPageOcr(activeOcr.pageId, forceRefresh = true) },
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Re-escanear OCR")
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, activeOcr.title)
+                                putExtra(Intent.EXTRA_TEXT, activeOcr.text)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Compartir texto"))
+                        },
+                    ) {
+                        Text("Compartir")
+                    }
+                    TextButton(onClick = viewModel::dismissOcrDialog) {
+                        Text("Cerrar")
+                    }
+                }
+            },
+        )
     }
 }
 

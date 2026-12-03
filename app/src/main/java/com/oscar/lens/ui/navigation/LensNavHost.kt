@@ -75,6 +75,7 @@ fun LensNavHost(
                         detector = container.documentDetector,
                         batchStore = container.batchStore,
                         preferences = container.preferences,
+                        exporter = container.documentExporter,
                     )
                 },
             )
@@ -204,6 +205,7 @@ fun LensNavHost(
                         exporter = container.documentExporter,
                         preferences = container.preferences,
                         syncScheduler = container.driveSyncScheduler,
+                        ocrEngine = container.ocrEngine,
                     )
                 },
             )

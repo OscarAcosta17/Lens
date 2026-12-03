@@ -5,6 +5,9 @@ import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.DocumentDetail
 import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.PageOcrData
+import com.oscar.lens.domain.model.ScanPage
+import com.oscar.lens.domain.model.EditRecipe
 import com.oscar.lens.domain.model.Tag
 import com.oscar.lens.testutil.FakeDocumentDetector
 import com.oscar.lens.testutil.FakeDocumentRepository
@@ -133,6 +136,51 @@ class LibraryViewModelTest {
         assertThat(viewModel.uiState.value.documents).isEmpty()
         assertThat(viewModel.uiState.value.trashedCount).isEqualTo(2)
         assertThat(viewModel.uiState.value.isSelectionMode).isFalse()
+        job.cancel()
+    }
+
+    @Test
+    fun `search filters by internal OCR text`() = runTest {
+        repository.seedDocuments(
+            listOf(
+                DocumentDetail(
+                    id = "d_ocr",
+                    title = "Escaneo 01",
+                    folderId = null,
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = listOf(
+                        ScanPage(
+                            id = "p_ocr",
+                            documentId = "d_ocr",
+                            pageIndex = 0,
+                            originalPath = "/orig.jpg",
+                            renderedPath = "/rend.jpg",
+                            thumbnailPath = "/thumb.jpg",
+                            recipe = EditRecipe(),
+                            updatedAt = 100L,
+                        ),
+                    ),
+                    tags = emptyList(),
+                    createdAt = 100L,
+                    updatedAt = 100L,
+                    deletedAt = null,
+                ),
+            ),
+        )
+        repository.updatePageOcr(
+            pageId = "p_ocr",
+            ocrData = PageOcrData(fullText = "Factura eléctrica folio 9842"),
+        )
+
+        val job = launch(testDispatcher) { viewModel.uiState.collect() }
+
+        viewModel.setSearchQuery("9842")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d_ocr")
+
+        viewModel.setSearchQuery("inexistente")
+        assertThat(viewModel.uiState.value.documents).isEmpty()
         job.cancel()
     }
 }

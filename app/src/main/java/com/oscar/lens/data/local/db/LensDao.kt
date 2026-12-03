@@ -107,6 +107,9 @@ interface LensDao {
     @Query("UPDATE pages SET pageIndex = :newIndex, updatedAt = :updatedAt WHERE id = :pageId")
     suspend fun updatePageIndex(pageId: String, newIndex: Int, updatedAt: Long)
 
+    @Query("UPDATE pages SET ocrText = :ocrText, ocrLinesJson = :ocrLinesJson WHERE id = :pageId")
+    suspend fun updatePageOcr(pageId: String, ocrText: String?, ocrLinesJson: String?)
+
     @Transaction
     suspend fun reorderPages(documentId: String, orderedPageIds: List<String>, updatedAt: Long) {
         orderedPageIds.forEachIndexed { index, pageId ->

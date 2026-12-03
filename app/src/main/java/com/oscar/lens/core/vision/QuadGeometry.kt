@@ -137,6 +137,34 @@ object QuadGeometry {
     }
 
     /**
+     * Splits a two-page book spread quad vertically down the middle into (leftPage, rightPage).
+     */
+    fun splitBookQuad(quad: QuadPoints): Pair<QuadPoints, QuadPoints> {
+        val q = clampQuad(quad)
+        val topMid = NormalizedPoint(
+            x = (q.topLeft.x + q.topRight.x) * 0.5f,
+            y = (q.topLeft.y + q.topRight.y) * 0.5f,
+        )
+        val bottomMid = NormalizedPoint(
+            x = (q.bottomLeft.x + q.bottomRight.x) * 0.5f,
+            y = (q.bottomLeft.y + q.bottomRight.y) * 0.5f,
+        )
+        val left = QuadPoints(
+            topLeft = q.topLeft,
+            topRight = topMid,
+            bottomRight = bottomMid,
+            bottomLeft = q.bottomLeft,
+        )
+        val right = QuadPoints(
+            topLeft = topMid,
+            topRight = q.topRight,
+            bottomRight = q.bottomRight,
+            bottomLeft = bottomMid,
+        )
+        return left to right
+    }
+
+    /**
      * Exponential Moving Average smoothing to stabilize live camera edge detection overlay.
      */
     fun smoothQuad(

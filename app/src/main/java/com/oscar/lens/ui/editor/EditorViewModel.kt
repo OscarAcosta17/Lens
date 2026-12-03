@@ -60,6 +60,7 @@ data class EditorUiState(
     val isRenderingPreview: Boolean = false,
     val isSaving: Boolean = false,
     val errorMessage: String? = null,
+    val statusMessage: String? = null,
 ) {
     val currentPage: EditablePageItem? get() = pages.getOrNull(currentIndex)
 }
@@ -197,6 +198,36 @@ class EditorViewModel(
             )
         }
         schedulePreviewRender(debounceMs = 0L)
+    }
+
+    fun applyCurrentFilterToAllPages() {
+        val state = _uiState.value
+        val current = state.currentPage ?: return
+        if (state.pages.size <= 1) return
+
+        val sourceRecipe = current.recipe
+        val updatedPages = state.pages.map { item ->
+            val updatedRecipe = item.recipe.copy(
+                filterType = sourceRecipe.filterType,
+                brightness = sourceRecipe.brightness,
+                contrast = sourceRecipe.contrast,
+            )
+            if (!state.isExistingPageEdit) {
+                batchStore.updateCapture(item.id) { it.copy(recipe = updatedRecipe) }
+            }
+            item.copy(recipe = updatedRecipe)
+        }
+
+        _uiState.update {
+            it.copy(
+                pages = updatedPages,
+                statusMessage = "Filtro '${sourceRecipe.filterType.displayName}' aplicado a las ${updatedPages.size} páginas",
+            )
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun setDocumentTitle(title: String) {

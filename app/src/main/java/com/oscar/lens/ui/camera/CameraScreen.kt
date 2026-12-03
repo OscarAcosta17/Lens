@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.GridOff
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -158,6 +159,34 @@ private fun CameraCaptureContent(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
     var showExposureControls by remember { mutableStateOf(false) }
+
+    fun triggerPhotoCapture() {
+        if (uiState.isCapturing) return
+        val capture = imageCapture ?: return
+        val dest = viewModel.createCaptureDestination()
+        viewModel.setCapturing(true)
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(dest).build()
+        capture.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    viewModel.onPhotoCaptured(dest)
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    dest.delete()
+                    viewModel.onCaptureFailed("Error al capturar: ${exception.message}")
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(uiState.autoCaptureTriggerToken) {
+        if (uiState.autoCaptureTriggerToken > 0L) {
+            triggerPhotoCapture()
+        }
+    }
 
     LaunchedEffect(uiState.errorMessage) {
         val msg = uiState.errorMessage ?: return@LaunchedEffect
@@ -355,6 +384,18 @@ private fun CameraCaptureContent(
                         )
                     }
 
+                    IconButton(onClick = viewModel::toggleAutoCapture) {
+                        Icon(
+                            imageVector = Icons.Outlined.Timer,
+                            contentDescription = if (uiState.autoCaptureEnabled) {
+                                "Autocaptura activada"
+                            } else {
+                                "Autocaptura desactivada"
+                            },
+                            tint = if (uiState.autoCaptureEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
+                        )
+                    }
+
                     if (uiState.exposureRange.first < uiState.exposureRange.last) {
                         IconButton(onClick = { showExposureControls = !showExposureControls }) {
                             Icon(
@@ -407,6 +448,25 @@ private fun CameraCaptureContent(
                     }
                 }
 
+                AnimatedVisibility(
+                    visible = uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.08f,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = "Mantén firme… autocaptura",
+                            color = LensColors.QuadLiveStroke,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
                 // Lens capture mode selector
                 Row(
                     modifier = Modifier
@@ -448,43 +508,39 @@ private fun CameraCaptureContent(
                         )
                     }
 
-                    // Shutter button
+                    // Shutter button with optional auto-capture stability ring
                     Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .border(4.dp, Color.White, CircleShape)
-                            .padding(6.dp)
-                            .clip(CircleShape)
-                            .background(if (uiState.isCapturing) Color.Gray else Color.White)
-                            .clickable(enabled = !uiState.isCapturing) {
-                                val capture = imageCapture ?: return@clickable
-                                val dest = viewModel.createCaptureDestination()
-                                viewModel.setCapturing(true)
-                                val outputOptions = ImageCapture.OutputFileOptions.Builder(dest).build()
-                                capture.takePicture(
-                                    outputOptions,
-                                    ContextCompat.getMainExecutor(context),
-                                    object : ImageCapture.OnImageSavedCallback {
-                                        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                            viewModel.onPhotoCaptured(dest)
-                                        }
-
-                                        override fun onError(exception: ImageCaptureException) {
-                                            dest.delete()
-                                            viewModel.onCaptureFailed("Error al capturar: ${exception.message}")
-                                        }
-                                    },
-                                )
-                            },
+                        modifier = Modifier.size(84.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (uiState.isCapturing) {
+                        if (uiState.autoCaptureEnabled && uiState.autoCaptureProgress > 0.02f) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                color = Color.Black,
-                                strokeWidth = 2.5.dp,
+                                progress = { uiState.autoCaptureProgress },
+                                modifier = Modifier.fillMaxSize(),
+                                color = LensColors.QuadLiveStroke,
+                                strokeWidth = 3.dp,
                             )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .border(4.dp, Color.White, CircleShape)
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(if (uiState.isCapturing) Color.Gray else Color.White)
+                                .clickable(enabled = !uiState.isCapturing) {
+                                    triggerPhotoCapture()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (uiState.isCapturing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    color = Color.Black,
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
                         }
                     }
 
@@ -574,6 +630,25 @@ private fun CameraOverlayCanvas(
                 topLeft = Offset(left, top),
                 size = androidx.compose.ui.geometry.Size(cardW, cardH),
                 style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        if (captureMode == CaptureMode.BOOK) {
+            val spreadW = w * 0.90f
+            val spreadH = h * 0.56f
+            val left = (w - spreadW) / 2f
+            val top = (h - spreadH) / 2f
+            drawRect(
+                color = Color.White.copy(alpha = 0.35f),
+                topLeft = Offset(left, top),
+                size = androidx.compose.ui.geometry.Size(spreadW, spreadH),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+            drawLine(
+                color = LensColors.QuadLiveStroke.copy(alpha = 0.8f),
+                start = Offset(w / 2f, top),
+                end = Offset(w / 2f, top + spreadH),
+                strokeWidth = 2.dp.toPx(),
             )
         }
 

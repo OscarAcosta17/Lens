@@ -1,9 +1,12 @@
 package com.oscar.lens.ui.library
 
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.oscar.lens.core.export.DocumentExporter
 import com.oscar.lens.core.updater.GitHubUpdater
 import com.oscar.lens.core.updater.UpdateCheckResult
 import com.oscar.lens.core.vision.BitmapDecoder
@@ -50,6 +53,7 @@ class LibraryViewModel(
     private val detector: DocumentDetector,
     private val batchStore: ScanBatchStore,
     private val preferences: LensPreferences? = null,
+    private val exporter: DocumentExporter? = null,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -93,7 +97,8 @@ class LibraryViewModel(
             val matchesFolder = params.folderId == null || doc.folderId == params.folderId
             val matchesQuery = q.isEmpty() ||
                 doc.title.lowercase().contains(q) ||
-                doc.tags.any { it.name.lowercase().contains(q) }
+                doc.tags.any { it.name.lowercase().contains(q) } ||
+                doc.ocrSearchableText.lowercase().contains(q)
             matchesFolder && matchesQuery
         }
         val visibleIds = filtered.mapTo(HashSet()) { it.id }
@@ -223,6 +228,26 @@ class LibraryViewModel(
 
     fun prepareNewCameraBatch() {
         batchStore.startNewBatch(targetDocumentId = null, mode = CaptureMode.DOCUMENT)
+    }
+
+    fun shareDocumentPdf(context: Context, documentId: String) {
+        val pdfExporter = exporter ?: return
+        viewModelScope.launch {
+            runCatching {
+                val doc = repository.getDocumentDetail(documentId) ?: return@launch
+                if (doc.pages.isEmpty()) return@launch
+                val uri = withContext(Dispatchers.IO) {
+                    pdfExporter.createSharePdfUri(doc)
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, doc.title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Compartir PDF"))
+            }
+        }
     }
 
     fun importImagesToEditor(

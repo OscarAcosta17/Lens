@@ -9,6 +9,7 @@ import com.oscar.lens.core.vision.BitmapDecoder
 import com.oscar.lens.core.vision.DocumentDetector
 import com.oscar.lens.core.vision.ImageFilterEngine
 import com.oscar.lens.core.vision.QuadGeometry
+import com.oscar.lens.core.vision.QuadStabilityTracker
 import com.oscar.lens.data.local.storage.ScanFileStorage
 import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.EditRecipe
@@ -37,6 +38,9 @@ data class CameraUiState(
     val flashMode: FlashModeOption = FlashModeOption.AUTO,
     val showGrid: Boolean = true,
     val autoDetectEnabled: Boolean = true,
+    val autoCaptureEnabled: Boolean = false,
+    val autoCaptureProgress: Float = 0f,
+    val autoCaptureTriggerToken: Long = 0L,
     val liveQuad: QuadPoints? = null,
     val isCapturing: Boolean = false,
     val isImporting: Boolean = false,
@@ -50,6 +54,8 @@ class CameraViewModel(
     private val detector: DocumentDetector,
     private val batchStore: ScanBatchStore,
 ) : ViewModel() {
+
+    private val stabilityTracker = QuadStabilityTracker()
 
     private val _uiState = MutableStateFlow(
         CameraUiState(captureMode = batchStore.batch.value.captureMode),
@@ -75,11 +81,26 @@ class CameraViewModel(
     }
 
     fun toggleAutoDetect() {
+        stabilityTracker.reset()
         _uiState.update { state ->
             val enabled = !state.autoDetectEnabled
             state.copy(
                 autoDetectEnabled = enabled,
+                autoCaptureEnabled = if (enabled) state.autoCaptureEnabled else false,
+                autoCaptureProgress = 0f,
                 liveQuad = if (enabled) state.liveQuad else null,
+            )
+        }
+    }
+
+    fun toggleAutoCapture() {
+        stabilityTracker.reset()
+        _uiState.update { state ->
+            val next = !state.autoCaptureEnabled
+            state.copy(
+                autoCaptureEnabled = next,
+                autoDetectEnabled = if (next) true else state.autoDetectEnabled,
+                autoCaptureProgress = 0f,
             )
         }
     }
@@ -101,13 +122,31 @@ class CameraViewModel(
         } else {
             null
         }
-        _uiState.update { it.copy(liveQuad = smoothed) }
+        if (state.autoCaptureEnabled && !state.isCapturing) {
+            val snap = stabilityTracker.onFrame(smoothed, System.currentTimeMillis())
+            _uiState.update { current ->
+                current.copy(
+                    liveQuad = smoothed,
+                    autoCaptureProgress = if (snap.shouldTriggerCapture) 0f else snap.progress,
+                    autoCaptureTriggerToken = if (snap.shouldTriggerCapture) {
+                        current.autoCaptureTriggerToken + 1L
+                    } else {
+                        current.autoCaptureTriggerToken
+                    },
+                )
+            }
+        } else {
+            _uiState.update { it.copy(liveQuad = smoothed, autoCaptureProgress = 0f) }
+        }
     }
 
     fun createCaptureDestination(): File = storage.createStagingFile()
 
     fun setCapturing(capturing: Boolean) {
-        _uiState.update { it.copy(isCapturing = capturing) }
+        if (capturing) {
+            stabilityTracker.notifyCaptureStarted(System.currentTimeMillis())
+        }
+        _uiState.update { it.copy(isCapturing = capturing, autoCaptureProgress = 0f) }
     }
 
     fun onPhotoCaptured(file: File) {
@@ -126,16 +165,45 @@ class CameraViewModel(
                 } ?: _uiState.value.liveQuad ?: QuadPoints.FULL
 
                 val mode = _uiState.value.captureMode
-                batchStore.addCapture(
-                    StagedCapture(
-                        id = UUID.randomUUID().toString(),
-                        originalPath = file.absolutePath,
-                        recipe = EditRecipe(
-                            quad = detectedQuad,
-                            filterType = mode.defaultFilter,
+                if (mode == CaptureMode.BOOK) {
+                    val (leftQuad, rightQuad) = QuadGeometry.splitBookQuad(detectedQuad)
+                    val rightFile = withContext(Dispatchers.IO) {
+                        storage.createStagingFile().also { dest ->
+                            storage.copyFileAtomic(file, dest)
+                        }
+                    }
+                    batchStore.addCaptures(
+                        listOf(
+                            StagedCapture(
+                                id = UUID.randomUUID().toString(),
+                                originalPath = file.absolutePath,
+                                recipe = EditRecipe(
+                                    quad = leftQuad,
+                                    filterType = mode.defaultFilter,
+                                ),
+                            ),
+                            StagedCapture(
+                                id = UUID.randomUUID().toString(),
+                                originalPath = rightFile.absolutePath,
+                                recipe = EditRecipe(
+                                    quad = rightQuad,
+                                    filterType = mode.defaultFilter,
+                                ),
+                            ),
                         ),
-                    ),
-                )
+                    )
+                } else {
+                    batchStore.addCapture(
+                        StagedCapture(
+                            id = UUID.randomUUID().toString(),
+                            originalPath = file.absolutePath,
+                            recipe = EditRecipe(
+                                quad = detectedQuad,
+                                filterType = mode.defaultFilter,
+                            ),
+                        ),
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(errorMessage = e.message ?: "Error al procesar la captura")

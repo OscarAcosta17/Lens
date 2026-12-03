@@ -75,4 +75,27 @@ class QuadGeometryTest {
         assertThat(smoothed.topLeft.x).isWithin(0.001f).of(0.1f)
         assertThat(smoothed.bottomRight.y).isWithin(0.001f).of(0.9f)
     }
+
+    @Test
+    fun `splitBookQuad divides spread down center into two valid halves`() {
+        val spread = QuadPoints(
+            topLeft = NormalizedPoint(0.1f, 0.2f),
+            topRight = NormalizedPoint(0.9f, 0.2f),
+            bottomRight = NormalizedPoint(0.9f, 0.8f),
+            bottomLeft = NormalizedPoint(0.1f, 0.8f),
+        )
+
+        val (left, right) = QuadGeometry.splitBookQuad(spread)
+
+        assertThat(left.topRight.x).isWithin(0.001f).of(0.5f)
+        assertThat(left.bottomRight.x).isWithin(0.001f).of(0.5f)
+        assertThat(right.topLeft).isEqualTo(left.topRight)
+        assertThat(right.bottomLeft).isEqualTo(left.bottomRight)
+        assertThat(QuadGeometry.isValidDocumentQuad(left)).isTrue()
+        assertThat(QuadGeometry.isValidDocumentQuad(right)).isTrue()
+
+        val totalArea = QuadGeometry.normalizedArea(spread)
+        val halvesArea = QuadGeometry.normalizedArea(left) + QuadGeometry.normalizedArea(right)
+        assertThat(halvesArea).isWithin(0.0001f).of(totalArea)
+    }
 }

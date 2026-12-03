@@ -61,6 +61,11 @@ class LensDatabaseTest {
         assertThat(loaded.pages).hasSize(2)
         assertThat(loaded.tags.map { it.name }).containsExactly("matematica")
 
+        dao.updatePageOcr("p1", "Texto prueba", "[]")
+        val updatedPage = dao.getPageById("p1")!!
+        assertThat(updatedPage.ocrText).isEqualTo("Texto prueba")
+        assertThat(updatedPage.ocrLinesJson).isEqualTo("[]")
+
         dao.reorderPages("d1", listOf("p2", "p1"), 200L)
         val reordered = dao.getPagesForDocument("d1")
         assertThat(reordered.map { it.id }).containsExactly("p2", "p1").inOrder()

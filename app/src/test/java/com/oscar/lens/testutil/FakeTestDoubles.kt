@@ -9,6 +9,7 @@ import com.oscar.lens.domain.model.DocumentSummary
 import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.EditRecipe
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.PageOcrData
 import com.oscar.lens.domain.model.QuadPoints
 import com.oscar.lens.domain.model.ScanPage
 import com.oscar.lens.domain.model.StagedCapture
@@ -152,6 +153,21 @@ class FakeDocumentRepository : DocumentRepository {
         }
     }
 
+    override suspend fun updatePageOcr(pageId: String, ocrData: PageOcrData) {
+        docsFlow.value = docsFlow.value.map { doc ->
+            if (doc.pages.none { it.id == pageId }) return@map doc
+            doc.copy(
+                pages = doc.pages.map { p ->
+                    if (p.id == pageId) {
+                        p.copy(ocrText = ocrData.fullText.ifBlank { null }, ocrLines = ocrData.lines)
+                    } else {
+                        p
+                    }
+                },
+            )
+        }
+    }
+
     override suspend fun reorderPages(documentId: String, orderedPageIds: List<String>) {
         docsFlow.value = docsFlow.value.map { doc ->
             if (doc.id != documentId) return@map doc
@@ -239,12 +255,16 @@ class FakeDocumentRepository : DocumentRepository {
             createdAt = createdAt,
             updatedAt = updatedAt,
             deletedAt = deletedAt,
+            ocrSearchableText = pages.mapNotNull { it.ocrText }
+                .filter { it.isNotBlank() }
+                .joinToString("\n"),
         )
     }
 }
 
 class FakeStagingStorage : StagingStorage {
     override fun createStagingFile(extension: String): File = File.createTempFile("lens_test_", ".$extension")
+    override fun copyFileAtomic(sourceFile: File, targetFile: File) = Unit
     override fun copyStreamAtomic(input: InputStream, targetFile: File) = Unit
     override fun deleteStagingFile(path: String) = Unit
 }

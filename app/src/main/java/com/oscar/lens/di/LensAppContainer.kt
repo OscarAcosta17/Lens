@@ -2,6 +2,8 @@ package com.oscar.lens.di
 
 import android.content.Context
 import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.ocr.MlKitOcrEngine
+import com.oscar.lens.core.ocr.OcrEngine
 import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.vision.DocumentDetector
 import com.oscar.lens.core.vision.ImageFilterEngine
@@ -21,6 +23,7 @@ class LensAppContainer(context: Context) {
     val storage: ScanFileStorage by lazy { ScanFileStorage(appContext) }
     val documentDetector: DocumentDetector by lazy { OpenCvDocumentDetector() }
     val imageFilterEngine: ImageFilterEngine by lazy { ImageFilterEngine() }
+    val ocrEngine: OcrEngine by lazy { MlKitOcrEngine() }
     val batchStore: ScanBatchStore by lazy { ScanBatchStore() }
     val preferences: LensPreferences by lazy { LensPreferences(appContext) }
     val documentExporter: DocumentExporter by lazy { DocumentExporter(appContext) }
@@ -31,6 +34,7 @@ class LensAppContainer(context: Context) {
             dao = database.lensDao(),
             storage = storage,
             filterEngine = imageFilterEngine,
+            ocrEngine = ocrEngine,
         )
     }
 }

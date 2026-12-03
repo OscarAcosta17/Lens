@@ -2,6 +2,7 @@ package com.oscar.lens.core.export
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
@@ -42,6 +43,10 @@ class DocumentExporter(private val context: Context) {
         val tempFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
         val pdf = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+        }
 
         try {
             detail.pages.forEachIndexed { index, page ->
@@ -53,6 +58,21 @@ class DocumentExporter(private val context: Context) {
 
                     val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
                     val pdfPage = pdf.startPage(pageInfo)
+                    // Hidden OCR text layer drawn underneath the opaque scan bitmap for Searchable PDFs.
+                    page.ocrLines.forEach { line ->
+                        if (line.text.isNotBlank()) {
+                            val x = line.left * pageWidth
+                            val boxW = ((line.right - line.left) * pageWidth).coerceAtLeast(1f)
+                            val boxH = ((line.bottom - line.top) * pageHeight).coerceAtLeast(6f)
+                            val baselineY = (line.bottom * pageHeight - boxH * 0.15f)
+                                .coerceIn(boxH * 0.8f, pageHeight.toFloat())
+                            textPaint.textScaleX = 1f
+                            textPaint.textSize = (boxH * 0.85f).coerceIn(6f, 72f)
+                            val measured = textPaint.measureText(line.text).coerceAtLeast(1f)
+                            textPaint.textScaleX = (boxW / measured).coerceIn(0.3f, 3.0f)
+                            pdfPage.canvas.drawText(line.text, x, baselineY, textPaint)
+                        }
+                    }
                     pdfPage.canvas.drawBitmap(
                         bmp,
                         null,

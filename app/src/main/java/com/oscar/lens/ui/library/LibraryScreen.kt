@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -153,6 +154,7 @@ fun LibraryScreen(
         onClearSelection = viewModel::clearSelection,
         onMoveSelectedToTrash = viewModel::moveSelectedToTrash,
         onMoveSelectedToFolder = viewModel::moveSelectedToFolder,
+        onSharePdf = { docId -> viewModel.shareDocumentPdf(context, docId) },
     )
 }
 
@@ -179,6 +181,7 @@ fun LibraryScreenContent(
     onClearSelection: () -> Unit = {},
     onMoveSelectedToTrash: () -> Unit = {},
     onMoveSelectedToFolder: (String?) -> Unit = {},
+    onSharePdf: (String) -> Unit = {},
 ) {
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentSummary?>(null) }
@@ -359,7 +362,7 @@ fun LibraryScreenContent(
                 TextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Buscar por título o etiqueta…") },
+                    placeholder = { Text("Buscar por título, etiqueta o texto…") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
@@ -502,6 +505,7 @@ fun LibraryScreenContent(
                                     onRenameClick = { renameTarget = doc },
                                     onMoveClick = { moveTarget = doc },
                                     onTrashClick = { onMoveToTrash(doc.id) },
+                                    onSharePdfClick = { onSharePdf(doc.id) },
                                 )
                             }
                         }
@@ -609,6 +613,7 @@ private fun DocumentCard(
     onRenameClick: () -> Unit,
     onMoveClick: () -> Unit,
     onTrashClick: () -> Unit,
+    onSharePdfClick: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -747,6 +752,14 @@ private fun DocumentCard(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Compartir PDF") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSharePdfClick()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Seleccionar") },
                                 leadingIcon = { Icon(Icons.Outlined.CheckCircle, contentDescription = null) },

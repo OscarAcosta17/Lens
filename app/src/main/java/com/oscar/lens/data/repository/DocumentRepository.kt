@@ -6,6 +6,7 @@ import com.oscar.lens.domain.model.DocumentSummary
 import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.EditRecipe
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.PageOcrData
 import com.oscar.lens.domain.model.ScanPage
 import com.oscar.lens.domain.model.StagedCapture
 import com.oscar.lens.domain.model.Tag
@@ -40,6 +41,7 @@ interface DocumentRepository {
     )
 
     suspend fun updatePageRecipe(pageId: String, newRecipe: EditRecipe)
+    suspend fun updatePageOcr(pageId: String, ocrData: PageOcrData)
     suspend fun reorderPages(documentId: String, orderedPageIds: List<String>)
     suspend fun deletePage(pageId: String)
 

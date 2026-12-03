@@ -5,10 +5,24 @@ enum class CaptureMode(
     val defaultFilter: FilterType,
 ) {
     DOCUMENT("Documento", FilterType.MAGIC_COLOR),
+    BOOK("Libro (2 pág)", FilterType.MAGIC_COLOR),
     WHITEBOARD("Pizarra", FilterType.WHITEBOARD_CLEAN),
     PHOTO("Foto", FilterType.ORIGINAL),
     ID_CARD("ID / Credencial", FilterType.MAGIC_COLOR),
 }
+
+data class OcrLine(
+    val text: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+data class PageOcrData(
+    val fullText: String,
+    val lines: List<OcrLine> = emptyList(),
+)
 
 enum class FilterType(val displayName: String) {
     ORIGINAL("Original"),
@@ -87,6 +101,8 @@ data class ScanPage(
     val thumbnailPath: String,
     val recipe: EditRecipe,
     val updatedAt: Long,
+    val ocrText: String? = null,
+    val ocrLines: List<OcrLine> = emptyList(),
 )
 
 data class DocumentSummary(
@@ -102,6 +118,7 @@ data class DocumentSummary(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long?,
+    val ocrSearchableText: String = "",
 )
 
 data class DocumentDetail(

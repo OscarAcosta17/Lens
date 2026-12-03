@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.ocr.OcrEngine
 import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.vision.BitmapDecoder
 import com.oscar.lens.core.vision.DocumentDetector
@@ -34,6 +35,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+data class OcrDialogState(
+    val title: String,
+    val text: String,
+    val pageId: String? = null,
+)
+
 class DocumentDetailViewModel(
     private val documentId: String,
     private val repository: DocumentRepository,
@@ -43,6 +50,7 @@ class DocumentDetailViewModel(
     private val exporter: DocumentExporter,
     private val preferences: LensPreferences,
     private val syncScheduler: DriveSyncScheduler,
+    private val ocrEngine: OcrEngine? = null,
 ) : ViewModel() {
 
     val detail: StateFlow<DocumentDetail?> = repository.observeDocumentDetail(documentId)
@@ -57,6 +65,12 @@ class DocumentDetailViewModel(
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    private val _isRunningOcr = MutableStateFlow(false)
+    val isRunningOcr: StateFlow<Boolean> = _isRunningOcr.asStateFlow()
+
+    private val _ocrDialog = MutableStateFlow<OcrDialogState?>(null)
+    val ocrDialog: StateFlow<OcrDialogState?> = _ocrDialog.asStateFlow()
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -274,5 +288,102 @@ class DocumentDetailViewModel(
 
     fun clearStatusMessage() {
         _statusMessage.value = null
+    }
+
+    fun showStatus(message: String) {
+        _statusMessage.value = message
+    }
+
+    fun dismissOcrDialog() {
+        _ocrDialog.value = null
+    }
+
+    fun openOrExtractPageOcr(pageId: String, forceRefresh: Boolean = false) {
+        val doc = detail.value ?: return
+        val idx = doc.pages.indexOfFirst { it.id == pageId }
+        if (idx < 0) return
+        val page = doc.pages[idx]
+        val existing = page.ocrText?.trim().orEmpty()
+        if (!forceRefresh && existing.isNotEmpty()) {
+            _ocrDialog.value = OcrDialogState(
+                title = "Texto de Página ${idx + 1}",
+                text = existing,
+                pageId = page.id,
+            )
+            return
+        }
+        val engine = ocrEngine ?: return
+        if (_isRunningOcr.value) return
+        viewModelScope.launch {
+            _isRunningOcr.value = true
+            try {
+                val data = withContext(Dispatchers.Default) {
+                    engine.recognizeFile(page.renderedPath)
+                }
+                withContext(Dispatchers.IO) {
+                    repository.updatePageOcr(page.id, data)
+                }
+                if (data.fullText.isBlank()) {
+                    _statusMessage.value = "No se detectó texto legible en la página ${idx + 1}"
+                } else {
+                    _ocrDialog.value = OcrDialogState(
+                        title = "Texto de Página ${idx + 1}",
+                        text = data.fullText,
+                        pageId = page.id,
+                    )
+                }
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al extraer texto (OCR)"
+            } finally {
+                _isRunningOcr.value = false
+            }
+        }
+    }
+
+    fun extractAllPagesOcr() {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isRunningOcr.value) return
+        val engine = ocrEngine ?: return
+        viewModelScope.launch {
+            _isRunningOcr.value = true
+            try {
+                val chunks = mutableListOf<String>()
+                doc.pages.forEachIndexed { index, page ->
+                    val existing = page.ocrText?.trim().orEmpty()
+                    val pageText = if (existing.isNotEmpty()) {
+                        existing
+                    } else {
+                        val data = withContext(Dispatchers.Default) {
+                            engine.recognizeFile(page.renderedPath)
+                        }
+                        withContext(Dispatchers.IO) {
+                            repository.updatePageOcr(page.id, data)
+                        }
+                        data.fullText.trim()
+                    }
+                    if (pageText.isNotEmpty()) {
+                        if (doc.pages.size > 1) {
+                            chunks += "--- Página ${index + 1} ---\n$pageText"
+                        } else {
+                            chunks += pageText
+                        }
+                    }
+                }
+                val combined = chunks.joinToString("\n\n")
+                if (combined.isBlank()) {
+                    _statusMessage.value = "No se detectó texto legible en el documento"
+                } else {
+                    _ocrDialog.value = OcrDialogState(
+                        title = "Texto extraído (${doc.title})",
+                        text = combined,
+                        pageId = null,
+                    )
+                }
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al ejecutar OCR del documento"
+            } finally {
+                _isRunningOcr.value = false
+            }
+        }
     }
 }

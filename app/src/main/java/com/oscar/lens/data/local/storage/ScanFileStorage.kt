@@ -10,6 +10,7 @@ import java.util.UUID
 
 interface StagingStorage {
     fun createStagingFile(extension: String = "jpg"): File
+    fun copyFileAtomic(sourceFile: File, targetFile: File)
     fun copyStreamAtomic(input: InputStream, targetFile: File)
     fun deleteStagingFile(path: String)
 }
@@ -60,7 +61,7 @@ class ScanFileStorage(context: Context) : StagingStorage {
         }
     }
 
-    fun copyFileAtomic(sourceFile: File, targetFile: File) {
+    override fun copyFileAtomic(sourceFile: File, targetFile: File) {
         targetFile.parentFile?.mkdirs()
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
         try {
