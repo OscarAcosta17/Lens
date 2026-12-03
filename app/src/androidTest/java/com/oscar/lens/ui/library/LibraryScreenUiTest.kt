@@ -40,8 +40,8 @@ class LibraryScreenUiTest {
 
         composeRule.onNodeWithText("Lens").assertIsDisplayed()
         composeRule.onNodeWithText("Tu biblioteca está vacía").assertIsDisplayed()
-        composeRule.onNodeWithText("Escanear").assertIsDisplayed()
-        composeRule.onNodeWithText("Buscar por título o etiqueta…").assertIsDisplayed()
+        composeRule.onNodeWithText("Escanear ahora").assertIsDisplayed()
+        composeRule.onNodeWithText("Buscar por título, etiqueta o texto…").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Nueva carpeta").performClick()
         composeRule.onNodeWithText("Nueva carpeta").assertIsDisplayed()

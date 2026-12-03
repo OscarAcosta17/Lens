@@ -1,6 +1,7 @@
 package com.oscar.lens.data.local.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -87,5 +88,57 @@ class LensDatabaseTest {
         // Permanent delete cascades to pages
         dao.deleteDocumentPermanently("d1")
         assertThat(dao.getPagesForDocument("d1")).isEmpty()
+    }
+
+    @Test
+    fun migration1To2PreservesExistingDocumentsAndPages() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_test_1_2.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        dbFile.delete()
+
+        val legacyDb = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS `folders` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS `documents` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `folderId` TEXT, `captureMode` TEXT NOT NULL, `driveFileId` TEXT, `driveSyncStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, PRIMARY KEY(`id`), FOREIGN KEY(`folderId`) REFERENCES `folders`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_folderId` ON `documents` (`folderId`)")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_deletedAt` ON `documents` (`deletedAt`)")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_updatedAt` ON `documents` (`updatedAt`)")
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS `pages` (`id` TEXT NOT NULL, `documentId` TEXT NOT NULL, `pageIndex` INTEGER NOT NULL, `originalPath` TEXT NOT NULL, `renderedPath` TEXT NOT NULL, `thumbnailPath` TEXT NOT NULL, `quadJson` TEXT NOT NULL, `rotationDegrees` INTEGER NOT NULL, `filterType` TEXT NOT NULL, `brightness` REAL NOT NULL, `contrast` REAL NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_pages_documentId_pageIndex` ON `pages` (`documentId`, `pageIndex`)")
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS `tags` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            legacyDb.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `tags` (`name`)")
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS `document_tag_cross_ref` (`documentId` TEXT NOT NULL, `tagId` TEXT NOT NULL, PRIMARY KEY(`documentId`, `tagId`), FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_document_tag_cross_ref_documentId` ON `document_tag_cross_ref` (`documentId`)")
+            legacyDb.execSQL("CREATE INDEX IF NOT EXISTS `index_document_tag_cross_ref_tagId` ON `document_tag_cross_ref` (`tagId`)")
+            legacyDb.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+            legacyDb.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7307b9410f88deb8d3d86517cd718f50')")
+
+            legacyDb.execSQL("INSERT INTO documents (id, title, folderId, captureMode, driveFileId, driveSyncStatus, createdAt, updatedAt, deletedAt) VALUES ('leg1', 'Boleta Antigua', NULL, 'DOCUMENT', NULL, 'LOCAL_ONLY', 1000, 1000, NULL)")
+            legacyDb.execSQL("INSERT INTO pages (id, documentId, pageIndex, originalPath, renderedPath, thumbnailPath, quadJson, rotationDegrees, filterType, brightness, contrast, updatedAt) VALUES ('leg_p1', 'leg1', 0, '/orig.jpg', '/rend.jpg', '/thumb.jpg', '{}', 0, 'MAGIC_COLOR', 0.0, 1.0, 1000)")
+            legacyDb.version = 1
+        } finally {
+            legacyDb.close()
+        }
+
+        val migratedDb = Room.databaseBuilder(context, LensDatabase::class.java, dbName)
+            .addMigrations(LensDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migratedDao = migratedDb.lensDao()
+            val doc = migratedDao.getDocumentById("leg1")
+            assertThat(doc).isNotNull()
+            assertThat(doc!!.document.title).isEqualTo("Boleta Antigua")
+            assertThat(doc.pages).hasSize(1)
+            assertThat(doc.pages.first().ocrText).isNull()
+
+            migratedDao.updatePageOcr("leg_p1", "Texto migrado", "[]")
+            assertThat(migratedDao.getPageById("leg_p1")?.ocrText).isEqualTo("Texto migrado")
+        } finally {
+            migratedDb.close()
+            dbFile.delete()
+        }
     }
 }
