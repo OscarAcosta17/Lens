@@ -33,6 +33,7 @@ object GitHubUpdater {
         owner: String = BuildConfig.GITHUB_OWNER,
         repo: String = BuildConfig.GITHUB_REPO,
         currentVersion: String = BuildConfig.VERSION_NAME,
+        githubToken: String? = null,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val url = URL("https://api.github.com/repos/$owner/$repo/releases/latest")
@@ -41,12 +42,27 @@ object GitHubUpdater {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("User-Agent", "Lens-Android/$currentVersion")
+                if (!githubToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${githubToken.trim()}")
+                }
             }
             try {
                 val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) {
+                    return@withContext UpdateCheckResult.Error(
+                        "Token de GitHub inválido o sin permiso de lectura en Contents.",
+                    )
+                }
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@withContext UpdateCheckResult.UpToDate(currentVersion)
+                    return@withContext if (githubToken.isNullOrBlank()) {
+                        UpdateCheckResult.Error(
+                            "Repositorio privado: configura tu token de GitHub en Ajustes para buscar actualizaciones.",
+                        )
+                    } else {
+                        UpdateCheckResult.UpToDate(currentVersion)
+                    }
                 }
                 if (code !in 200..299) {
                     return@withContext UpdateCheckResult.Error("GitHub respondió con código $code")
@@ -74,7 +90,8 @@ object GitHubUpdater {
 
     suspend fun downloadApkStreaming(
         context: Context,
-        downloadUrl: String,
+        asset: ReleaseAsset,
+        githubToken: String? = null,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -82,13 +99,7 @@ object GitHubUpdater {
         val tempFile = File(updatesDir, "lens-update.apk.tmp")
         if (tempFile.exists()) tempFile.delete()
 
-        val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = TIMEOUT_MS
-            readTimeout = 30_000
-            setRequestProperty("User-Agent", "Lens-Android/${BuildConfig.VERSION_NAME}")
-        }
+        val conn = openAssetStreamConnection(asset = asset, githubToken = githubToken)
 
         try {
             val code = conn.responseCode
@@ -123,6 +134,54 @@ object GitHubUpdater {
             throw e
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * Private GitHub releases require querying the asset's API URL with Authorization and
+     * Accept: application/octet-stream, then following the 302 redirect WITHOUT Authorization
+     * (signed CDN/S3 URLs reject extra Authorization headers).
+     */
+    private fun openAssetStreamConnection(
+        asset: ReleaseAsset,
+        githubToken: String?,
+    ): HttpURLConnection {
+        val cleanToken = githubToken?.trim().orEmpty()
+        if (cleanToken.isNotEmpty() && asset.apiUrl.isNotBlank()) {
+            val apiConn = (URL(asset.apiUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = TIMEOUT_MS
+                readTimeout = 30_000
+                setRequestProperty("Accept", "application/octet-stream")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("Authorization", "Bearer $cleanToken")
+                setRequestProperty("User-Agent", "Lens-Android/${BuildConfig.VERSION_NAME}")
+            }
+            val code = apiConn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val redirectUrl = apiConn.getHeaderField("Location")
+                apiConn.disconnect()
+                if (redirectUrl.isNullOrBlank()) {
+                    throw IOException("Redirección sin URL al descargar asset privado")
+                }
+                return (URL(redirectUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "Lens-Android/${BuildConfig.VERSION_NAME}")
+                }
+            }
+            return apiConn
+        }
+
+        return (URL(asset.downloadUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = TIMEOUT_MS
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "Lens-Android/${BuildConfig.VERSION_NAME}")
         }
     }
 

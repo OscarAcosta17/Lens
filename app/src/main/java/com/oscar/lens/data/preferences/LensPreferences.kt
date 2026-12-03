@@ -20,6 +20,7 @@ data class UserSettings(
     val driveWifiOnly: Boolean = true,
     val driveFolderId: String? = null,
     val checkUpdatesOnLaunch: Boolean = true,
+    val githubToken: String? = null,
 )
 
 class LensPreferences(private val context: Context) {
@@ -32,6 +33,7 @@ class LensPreferences(private val context: Context) {
         val DRIVE_WIFI_ONLY = booleanPreferencesKey("drive_wifi_only")
         val DRIVE_FOLDER_ID = stringPreferencesKey("drive_folder_id")
         val CHECK_UPDATES_ON_LAUNCH = booleanPreferencesKey("check_updates_on_launch")
+        val GITHUB_TOKEN = stringPreferencesKey("github_token")
     }
 
     val settings: Flow<UserSettings> = context.lensDataStore.data.map { prefs ->
@@ -43,6 +45,7 @@ class LensPreferences(private val context: Context) {
             driveWifiOnly = prefs[Keys.DRIVE_WIFI_ONLY] ?: true,
             driveFolderId = prefs[Keys.DRIVE_FOLDER_ID],
             checkUpdatesOnLaunch = prefs[Keys.CHECK_UPDATES_ON_LAUNCH] ?: true,
+            githubToken = prefs[Keys.GITHUB_TOKEN],
         )
     }
 
@@ -84,5 +87,16 @@ class LensPreferences(private val context: Context) {
 
     suspend fun setCheckUpdatesOnLaunch(enabled: Boolean) {
         context.lensDataStore.edit { it[Keys.CHECK_UPDATES_ON_LAUNCH] = enabled }
+    }
+
+    suspend fun setGithubToken(token: String?) {
+        val cleaned = token?.trim().orEmpty()
+        context.lensDataStore.edit {
+            if (cleaned.isEmpty()) {
+                it.remove(Keys.GITHUB_TOKEN)
+            } else {
+                it[Keys.GITHUB_TOKEN] = cleaned
+            }
+        }
     }
 }

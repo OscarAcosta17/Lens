@@ -94,6 +94,18 @@ class SettingsViewModel(
         }
     }
 
+    fun setGithubToken(token: String?) {
+        viewModelScope.launch {
+            preferences.setGithubToken(token)
+            val msg = if (token.isNullOrBlank()) {
+                "Token de GitHub eliminado"
+            } else {
+                "Token de GitHub guardado"
+            }
+            _extras.update { it.copy(statusMessage = msg) }
+        }
+    }
+
     fun setDriveAutoSync(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setDriveAutoSyncEnabled(enabled)
@@ -187,7 +199,8 @@ class SettingsViewModel(
     fun checkForUpdates() {
         viewModelScope.launch {
             _extras.update { it.copy(updateState = UpdateUiState.Checking) }
-            when (val result = GitHubUpdater.checkForUpdate()) {
+            val token = settings.value.githubToken
+            when (val result = GitHubUpdater.checkForUpdate(githubToken = token)) {
                 is UpdateCheckResult.UpToDate -> {
                     _extras.update {
                         it.copy(updateState = UpdateUiState.UpToDate(result.currentVersion))
@@ -215,7 +228,8 @@ class SettingsViewModel(
             try {
                 val apkFile = GitHubUpdater.downloadApkStreaming(
                     context = appContext,
-                    downloadUrl = asset.downloadUrl,
+                    asset = asset,
+                    githubToken = settings.value.githubToken,
                 ) { downloaded, total ->
                     _extras.update {
                         it.copy(

@@ -27,6 +27,7 @@ class GitHubReleaseParserTest {
                 },
                 {
                   "name": "app-arm64-v8a-release.apk",
+                  "url": "https://api.github.com/repos/OscarAcosta17/Lens/releases/assets/99",
                   "browser_download_url": "https://example.com/arm64.apk",
                   "size": 52000000
                 }
@@ -44,6 +45,7 @@ class GitHubReleaseParserTest {
             supportedAbis = listOf("arm64-v8a", "armeabi-v7a"),
         )
         assertThat(arm64Asset?.name).isEqualTo("app-arm64-v8a-release.apk")
+        assertThat(arm64Asset?.apiUrl).isEqualTo("https://api.github.com/repos/OscarAcosta17/Lens/releases/assets/99")
 
         val fallbackAsset = GitHubReleaseParser.selectBestApkAsset(
             assets = release.assets,

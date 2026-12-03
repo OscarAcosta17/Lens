@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -41,6 +42,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,12 +55,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -71,6 +76,7 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val extras by viewModel.extras.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showTokenDialog by remember { mutableStateOf(false) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -244,6 +250,29 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setCheckUpdatesOnLaunch,
                         )
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        val hasToken = !settings.githubToken.isNullOrBlank()
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                TintedIconBadge(icon = Icons.Outlined.Key, active = hasToken)
+                            },
+                            headlineContent = { Text("Token de GitHub (repo privado)") },
+                            supportingContent = {
+                                Text(
+                                    if (hasToken) {
+                                        "Configurado (solo lectura en OscarAcosta17/Lens)"
+                                    } else {
+                                        "Requerido para buscar y descargar desde repo privado"
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                TextButton(onClick = { showTokenDialog = true }) {
+                                    Text(if (hasToken) "Editar" else "Configurar")
+                                }
+                            },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             headlineContent = { Text("Versión instalada: ${viewModel.currentVersionLabel()}") },
@@ -368,6 +397,62 @@ fun SettingsScreen(
         }
 
         else -> Unit
+    }
+
+    if (showTokenDialog) {
+        var tokenInput by remember(settings.githubToken) {
+            mutableStateOf(settings.githubToken.orEmpty())
+        }
+        val hasExisting = !settings.githubToken.isNullOrBlank()
+        AlertDialog(
+            onDismissRequest = { showTokenDialog = false },
+            title = { Text("Token de GitHub (solo lectura)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Crea un Fine-grained PAT en GitHub con permiso único 'Contents: Read-only' sobre OscarAcosta17/Lens.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text("github_pat_...") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setGithubToken(tokenInput)
+                        showTokenDialog = false
+                    },
+                    enabled = tokenInput.isNotBlank(),
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (hasExisting) {
+                        TextButton(
+                            onClick = {
+                                viewModel.setGithubToken(null)
+                                showTokenDialog = false
+                            },
+                        ) {
+                            Text("Quitar")
+                        }
+                    }
+                    TextButton(onClick = { showTokenDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            },
+        )
     }
 }
 

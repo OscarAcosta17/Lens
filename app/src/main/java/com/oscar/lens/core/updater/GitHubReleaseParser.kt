@@ -6,6 +6,7 @@ data class ReleaseAsset(
     val name: String,
     val downloadUrl: String,
     val sizeBytes: Long,
+    val apiUrl: String = "",
 )
 
 data class ReleaseInfo(
@@ -34,9 +35,17 @@ object GitHubReleaseParser {
                         val obj = assetsJson.optJSONObject(i) ?: continue
                         val name = obj.optString("name")
                         val url = obj.optString("browser_download_url")
+                        val apiUrl = obj.optString("url")
                         val size = obj.optLong("size", 0L)
                         if (name.isNotBlank() && url.isNotBlank()) {
-                            add(ReleaseAsset(name = name, downloadUrl = url, sizeBytes = size))
+                            add(
+                                ReleaseAsset(
+                                    name = name,
+                                    downloadUrl = url,
+                                    sizeBytes = size,
+                                    apiUrl = apiUrl,
+                                ),
+                            )
                         }
                     }
                 }
