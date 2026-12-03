@@ -1,0 +1,172 @@
+package com.oscar.lens.core.updater
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.oscar.lens.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+sealed interface UpdateCheckResult {
+    data class UpToDate(val currentVersion: String) : UpdateCheckResult
+    data class UpdateAvailable(
+        val release: ReleaseInfo,
+        val apkAsset: ReleaseAsset?,
+    ) : UpdateCheckResult
+    data class Error(val message: String) : UpdateCheckResult
+}
+
+object GitHubUpdater {
+
+    private const val TIMEOUT_MS = 15_000
+    private const val STREAM_BUFFER_BYTES = 16 * 1024
+
+    suspend fun checkForUpdate(
+        owner: String = BuildConfig.GITHUB_OWNER,
+        repo: String = BuildConfig.GITHUB_REPO,
+        currentVersion: String = BuildConfig.VERSION_NAME,
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        try {
+            val url = URL("https://api.github.com/repos/$owner/$repo/releases/latest")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "Lens-Android/$currentVersion")
+            }
+            try {
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    return@withContext UpdateCheckResult.UpToDate(currentVersion)
+                }
+                if (code !in 200..299) {
+                    return@withContext UpdateCheckResult.Error("GitHub respondió con código $code")
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val release = GitHubReleaseParser.parseReleaseJson(body)
+                    ?: return@withContext UpdateCheckResult.UpToDate(currentVersion)
+
+                if (!VersionComparator.isNewer(release.tagName, currentVersion)) {
+                    return@withContext UpdateCheckResult.UpToDate(currentVersion)
+                }
+
+                val asset = GitHubReleaseParser.selectBestApkAsset(
+                    assets = release.assets,
+                    supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                )
+                UpdateCheckResult.UpdateAvailable(release = release, apkAsset = asset)
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            UpdateCheckResult.Error(e.message ?: "No se pudo consultar GitHub Releases")
+        }
+    }
+
+    suspend fun downloadApkStreaming(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val finalFile = File(updatesDir, "lens-update.apk")
+        val tempFile = File(updatesDir, "lens-update.apk.tmp")
+        if (tempFile.exists()) tempFile.delete()
+
+        val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = TIMEOUT_MS
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "Lens-Android/${BuildConfig.VERSION_NAME}")
+        }
+
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IOException("Error descargando APK ($code)")
+            }
+            val totalBytes = conn.contentLengthLong
+            val buffer = ByteArray(STREAM_BUFFER_BYTES)
+            var downloaded = 0L
+
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        onProgress(downloaded, totalBytes)
+                    }
+                    output.flush()
+                }
+            }
+
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+            finalFile
+        } catch (e: Exception) {
+            tempFile.delete()
+            throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun canInstallPackages(context: Context): Boolean {
+        return context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun openInstallPermissionSettings(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun launchApkInstaller(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    fun calculateTemporaryCacheBytes(context: Context): Long {
+        val updates = File(context.cacheDir, "updates")
+        val exports = File(context.cacheDir, "exports")
+        return dirSize(updates) + dirSize(exports)
+    }
+
+    fun clearTemporaryCache(context: Context) {
+        File(context.cacheDir, "updates").deleteRecursively()
+        File(context.cacheDir, "exports").deleteRecursively()
+    }
+
+    private fun dirSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+}

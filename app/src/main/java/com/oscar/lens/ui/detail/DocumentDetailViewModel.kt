@@ -1,0 +1,255 @@
+package com.oscar.lens.ui.detail
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.oscar.lens.core.export.DocumentExporter
+import com.oscar.lens.core.sync.DriveSyncScheduler
+import com.oscar.lens.core.vision.BitmapDecoder
+import com.oscar.lens.core.vision.DocumentDetector
+import com.oscar.lens.core.vision.ImageFilterEngine
+import com.oscar.lens.data.local.storage.StagingStorage
+import com.oscar.lens.data.preferences.LensPreferences
+import com.oscar.lens.data.repository.DocumentRepository
+import com.oscar.lens.domain.model.CaptureMode
+import com.oscar.lens.domain.model.DocumentDetail
+import com.oscar.lens.domain.model.DriveSyncStatus
+import com.oscar.lens.domain.model.EditRecipe
+import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.QuadPoints
+import com.oscar.lens.domain.model.StagedCapture
+import com.oscar.lens.ui.ScanBatchStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class DocumentDetailViewModel(
+    private val documentId: String,
+    private val repository: DocumentRepository,
+    private val storage: StagingStorage,
+    private val detector: DocumentDetector,
+    private val batchStore: ScanBatchStore,
+    private val exporter: DocumentExporter,
+    private val preferences: LensPreferences,
+    private val syncScheduler: DriveSyncScheduler,
+) : ViewModel() {
+
+    val detail: StateFlow<DocumentDetail?> = repository.observeDocumentDetail(documentId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val folders: StateFlow<List<Folder>> = repository.observeFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _isExporting = MutableStateFlow(false)
+    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    fun rename(newTitle: String) {
+        viewModelScope.launch {
+            repository.renameDocument(documentId, newTitle)
+        }
+    }
+
+    fun moveToFolder(folderId: String?) {
+        viewModelScope.launch {
+            repository.moveDocumentToFolder(documentId, folderId)
+        }
+    }
+
+    fun setTags(rawTags: String) {
+        val list = rawTags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        viewModelScope.launch {
+            repository.setDocumentTags(documentId, list)
+        }
+    }
+
+    fun movePage(pageIndex: Int, delta: Int) {
+        val currentPages = detail.value?.pages ?: return
+        val targetIndex = pageIndex + delta
+        if (pageIndex !in currentPages.indices || targetIndex !in currentPages.indices) return
+        val mutable = currentPages.map { it.id }.toMutableList()
+        val moved = mutable.removeAt(pageIndex)
+        mutable.add(targetIndex, moved)
+        viewModelScope.launch {
+            repository.reorderPages(documentId, mutable)
+        }
+    }
+
+    fun deletePage(pageId: String) {
+        viewModelScope.launch {
+            repository.deletePage(pageId)
+        }
+    }
+
+    fun moveToTrash(onDone: () -> Unit) {
+        viewModelScope.launch {
+            repository.moveToTrash(documentId)
+            onDone()
+        }
+    }
+
+    fun prepareAddFromCamera(mode: CaptureMode) {
+        batchStore.startNewBatch(targetDocumentId = documentId, mode = mode)
+    }
+
+    fun importPagesToEditor(
+        contentResolver: ContentResolver,
+        uris: List<Uri>,
+        mode: CaptureMode,
+        onReady: () -> Unit,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val captures = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val dest = storage.createStagingFile()
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            storage.copyStreamAtomic(input, dest)
+                        } ?: error("Error al leer archivo")
+                        val bmp = BitmapDecoder.decodeSampledWithExif(
+                            dest.absolutePath,
+                            ImageFilterEngine.PREVIEW_MAX_EDGE,
+                        )
+                        val quad = try {
+                            detector.detect(bmp) ?: QuadPoints.FULL
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                        StagedCapture(
+                            id = UUID.randomUUID().toString(),
+                            originalPath = dest.absolutePath,
+                            recipe = EditRecipe(quad = quad, filterType = mode.defaultFilter),
+                        )
+                    }.getOrNull()
+                }
+            }
+            if (captures.isNotEmpty()) {
+                batchStore.startNewBatch(targetDocumentId = documentId, mode = mode)
+                batchStore.addCaptures(captures)
+                onReady()
+            }
+        }
+    }
+
+    fun savePdfToDownloads() {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                withContext(Dispatchers.IO) {
+                    exporter.savePdfToDownloads(doc)
+                }
+                _statusMessage.value = "PDF guardado en Descargas/Lens"
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al exportar PDF"
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    fun saveJpgsToGallery() {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    exporter.savePagesAsJpgToGallery(doc)
+                }
+                _statusMessage.value = "$count imagen(es) guardadas en Pictures/Lens (sin metadatos EXIF)"
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al guardar en Galería"
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    fun sharePdf(context: Context) {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    exporter.createSharePdfUri(doc)
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, doc.title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Compartir PDF"))
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al compartir PDF"
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    fun shareJpgs(context: Context) {
+        val doc = detail.value ?: return
+        if (doc.pages.isEmpty() || _isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                val uris = withContext(Dispatchers.IO) {
+                    exporter.createShareJpgUris(doc)
+                }
+                val shareIntent = if (uris.size == 1) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uris.first())
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/jpeg"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Compartir imágenes"))
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "Error al compartir imágenes"
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    fun uploadToDrive(onRequireDriveSetup: () -> Unit) {
+        viewModelScope.launch {
+            val settings = preferences.settings.first()
+            if (!settings.driveConnected) {
+                _statusMessage.value = "Conecta tu cuenta de Google Drive en Configuración"
+                onRequireDriveSetup()
+                return@launch
+            }
+            repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
+            syncScheduler.enqueueDocumentUpload(documentId, wifiOnly = false)
+            _statusMessage.value = "Subiendo PDF a tu carpeta Lens/ en Google Drive…"
+        }
+    }
+
+    fun clearStatusMessage() {
+        _statusMessage.value = null
+    }
+}

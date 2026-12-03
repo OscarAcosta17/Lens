@@ -1,0 +1,230 @@
+package com.oscar.lens.ui.library
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.oscar.lens.core.updater.GitHubUpdater
+import com.oscar.lens.core.updater.UpdateCheckResult
+import com.oscar.lens.core.vision.BitmapDecoder
+import com.oscar.lens.core.vision.DocumentDetector
+import com.oscar.lens.core.vision.ImageFilterEngine
+import com.oscar.lens.data.local.storage.StagingStorage
+import com.oscar.lens.data.preferences.LensPreferences
+import com.oscar.lens.data.repository.DocumentRepository
+import com.oscar.lens.domain.model.CaptureMode
+import com.oscar.lens.domain.model.DocumentSummary
+import com.oscar.lens.domain.model.EditRecipe
+import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.QuadPoints
+import com.oscar.lens.domain.model.StagedCapture
+import com.oscar.lens.ui.ScanBatchStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+data class LibraryUiState(
+    val searchQuery: String = "",
+    val selectedFolderId: String? = null,
+    val documents: List<DocumentSummary> = emptyList(),
+    val folders: List<Folder> = emptyList(),
+    val trashedCount: Int = 0,
+    val isImporting: Boolean = false,
+    val availableUpdateTag: String? = null,
+)
+
+class LibraryViewModel(
+    private val repository: DocumentRepository,
+    private val storage: StagingStorage,
+    private val detector: DocumentDetector,
+    private val batchStore: ScanBatchStore,
+    private val preferences: LensPreferences? = null,
+) : ViewModel() {
+
+    private val searchQuery = MutableStateFlow("")
+    private val selectedFolderId = MutableStateFlow<String?>(null)
+    private val isImporting = MutableStateFlow(false)
+    private val availableUpdateTag = MutableStateFlow<String?>(null)
+
+    init {
+        if (preferences != null) {
+            viewModelScope.launch {
+                val shouldCheck = runCatching { preferences.settings.first().checkUpdatesOnLaunch }
+                    .getOrDefault(false)
+                if (shouldCheck) {
+                    val result = GitHubUpdater.checkForUpdate()
+                    if (result is UpdateCheckResult.UpdateAvailable) {
+                        availableUpdateTag.value = result.release.tagName
+                    }
+                }
+            }
+        }
+    }
+
+    val uiState: StateFlow<LibraryUiState> = combine(
+        combine(
+            repository.observeActiveDocuments(),
+            repository.observeFolders(),
+            repository.observeTrashedDocuments(),
+        ) { docs, folders, trashed -> Triple(docs, folders, trashed) },
+        combine(
+            searchQuery,
+            selectedFolderId,
+            isImporting,
+            availableUpdateTag,
+        ) { query, folderId, importing, updateTag ->
+            listOf(query, folderId, importing, updateTag)
+        },
+    ) { (docs, folders, trashed), filters ->
+        val query = filters[0] as String
+        val folderId = filters[1] as String?
+        val importing = filters[2] as Boolean
+        val updateTag = filters[3] as String?
+
+        val q = query.trim().lowercase()
+        val filtered = docs.filter { doc ->
+            val matchesFolder = folderId == null || doc.folderId == folderId
+            val matchesQuery = q.isEmpty() ||
+                doc.title.lowercase().contains(q) ||
+                doc.tags.any { it.name.lowercase().contains(q) }
+            matchesFolder && matchesQuery
+        }
+
+        LibraryUiState(
+            searchQuery = query,
+            selectedFolderId = folderId,
+            documents = filtered,
+            folders = folders,
+            trashedCount = trashed.size,
+            isImporting = importing,
+            availableUpdateTag = updateTag,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = LibraryUiState(),
+    )
+
+    fun dismissUpdateBanner() {
+        availableUpdateTag.value = null
+    }
+
+    val trashedDocuments: StateFlow<List<DocumentSummary>> = repository.observeTrashedDocuments()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setSearchQuery(query: String) {
+        searchQuery.value = query
+    }
+
+    fun selectFolder(folderId: String?) {
+        selectedFolderId.value = folderId
+    }
+
+    fun createFolder(name: String, colorHex: String = "#1A73E8") {
+        viewModelScope.launch {
+            repository.createFolder(name, colorHex)
+        }
+    }
+
+    fun deleteFolder(folderId: String) {
+        viewModelScope.launch {
+            if (selectedFolderId.value == folderId) {
+                selectedFolderId.value = null
+            }
+            repository.deleteFolder(folderId)
+        }
+    }
+
+    fun renameDocument(documentId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameDocument(documentId, newTitle)
+        }
+    }
+
+    fun moveDocumentToFolder(documentId: String, folderId: String?) {
+        viewModelScope.launch {
+            repository.moveDocumentToFolder(documentId, folderId)
+        }
+    }
+
+    fun moveToTrash(documentId: String) {
+        viewModelScope.launch {
+            repository.moveToTrash(documentId)
+        }
+    }
+
+    fun restoreFromTrash(documentId: String) {
+        viewModelScope.launch {
+            repository.restoreFromTrash(documentId)
+        }
+    }
+
+    fun deletePermanently(documentId: String) {
+        viewModelScope.launch {
+            repository.deletePermanently(documentId)
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            repository.emptyTrash()
+        }
+    }
+
+    fun prepareNewCameraBatch() {
+        batchStore.startNewBatch(targetDocumentId = null, mode = CaptureMode.DOCUMENT)
+    }
+
+    fun importImagesToEditor(
+        contentResolver: ContentResolver,
+        uris: List<Uri>,
+        onReady: () -> Unit,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            isImporting.value = true
+            try {
+                val captures = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val dest = storage.createStagingFile()
+                            contentResolver.openInputStream(uri)?.use { input ->
+                                storage.copyStreamAtomic(input, dest)
+                            } ?: error("No se pudo leer URI")
+                            val bmp = BitmapDecoder.decodeSampledWithExif(
+                                dest.absolutePath,
+                                ImageFilterEngine.PREVIEW_MAX_EDGE,
+                            )
+                            val quad = try {
+                                detector.detect(bmp) ?: QuadPoints.FULL
+                            } finally {
+                                if (!bmp.isRecycled) bmp.recycle()
+                            }
+                            StagedCapture(
+                                id = UUID.randomUUID().toString(),
+                                originalPath = dest.absolutePath,
+                                recipe = EditRecipe(quad = quad, filterType = CaptureMode.DOCUMENT.defaultFilter),
+                            )
+                        }.getOrNull()
+                    }
+                }
+                if (captures.isNotEmpty()) {
+                    batchStore.startNewBatch(targetDocumentId = null, mode = CaptureMode.DOCUMENT)
+                    batchStore.addCaptures(captures)
+                    onReady()
+                }
+            } finally {
+                isImporting.value = false
+            }
+        }
+    }
+}

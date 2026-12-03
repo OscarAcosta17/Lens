@@ -1,0 +1,113 @@
+package com.oscar.lens.ui.library
+
+import com.google.common.truth.Truth.assertThat
+import com.oscar.lens.domain.model.CaptureMode
+import com.oscar.lens.domain.model.DocumentDetail
+import com.oscar.lens.domain.model.DriveSyncStatus
+import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.Tag
+import com.oscar.lens.testutil.FakeDocumentDetector
+import com.oscar.lens.testutil.FakeDocumentRepository
+import com.oscar.lens.testutil.FakeStagingStorage
+import com.oscar.lens.ui.ScanBatchStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LibraryViewModelTest {
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+    private lateinit var repository: FakeDocumentRepository
+    private lateinit var viewModel: LibraryViewModel
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+        repository = FakeDocumentRepository()
+        val folder = Folder("f1", "Universidad", "#1A73E8", 100L)
+        repository.seedFolders(listOf(folder))
+        repository.seedDocuments(
+            listOf(
+                DocumentDetail(
+                    id = "d1",
+                    title = "Apuntes Física",
+                    folderId = "f1",
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = emptyList(),
+                    tags = listOf(Tag("t1", "parcial")),
+                    createdAt = 100L,
+                    updatedAt = 200L,
+                    deletedAt = null,
+                ),
+                DocumentDetail(
+                    id = "d2",
+                    title = "Boleta Internet",
+                    folderId = null,
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = emptyList(),
+                    tags = listOf(Tag("t2", "hogar")),
+                    createdAt = 150L,
+                    updatedAt = 250L,
+                    deletedAt = null,
+                ),
+            ),
+        )
+        viewModel = LibraryViewModel(
+            repository = repository,
+            storage = FakeStagingStorage(),
+            detector = FakeDocumentDetector(),
+            batchStore = ScanBatchStore(),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `search filters by title and tag`() = runTest {
+        val job = launch(testDispatcher) { viewModel.uiState.collect() }
+
+        viewModel.setSearchQuery("parcial")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d1")
+
+        viewModel.setSearchQuery("boleta")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d2")
+
+        viewModel.setSearchQuery("")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d1", "d2")
+        job.cancel()
+    }
+
+    @Test
+    fun `folder selection and trash restore work end to end`() = runTest {
+        val job = launch(testDispatcher) { viewModel.uiState.collect() }
+
+        viewModel.selectFolder("f1")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d1")
+
+        viewModel.selectFolder(null)
+        viewModel.moveToTrash("d1")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d2")
+        assertThat(viewModel.uiState.value.trashedCount).isEqualTo(1)
+
+        viewModel.restoreFromTrash("d1")
+        assertThat(viewModel.uiState.value.documents.map { it.id }).containsExactly("d1", "d2")
+        assertThat(viewModel.uiState.value.trashedCount).isEqualTo(0)
+        job.cancel()
+    }
+}
