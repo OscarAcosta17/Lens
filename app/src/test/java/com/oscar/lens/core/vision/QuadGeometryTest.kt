@@ -121,4 +121,128 @@ class QuadGeometryTest {
         assertThat(rotated90.bottomRight.x).isWithin(0.0001f).of(0.1f)
         assertThat(rotated90.bottomRight.y).isWithin(0.0001f).of(0.8f)
     }
+
+    @Test
+    fun `translateDisplayEdge moves both endpoints vertically for horizontal edge and horizontally for vertical edge`() {
+        val quad = QuadPoints(
+            topLeft = NormalizedPoint(0.2f, 0.2f),
+            topRight = NormalizedPoint(0.8f, 0.25f),
+            bottomRight = NormalizedPoint(0.85f, 0.8f),
+            bottomLeft = NormalizedPoint(0.15f, 0.75f),
+        )
+
+        val movedBottom = QuadGeometry.translateDisplayEdge(
+            displayQuad = quad,
+            edge = QuadEdge.BOTTOM,
+            dx = 0.08f,
+            dy = -0.1f,
+        )
+        assertThat(movedBottom.bottomLeft.x).isWithin(0.0001f).of(0.15f)
+        assertThat(movedBottom.bottomRight.x).isWithin(0.0001f).of(0.85f)
+        assertThat(movedBottom.bottomLeft.y).isWithin(0.0001f).of(0.65f)
+        assertThat(movedBottom.bottomRight.y).isWithin(0.0001f).of(0.70f)
+        assertThat(movedBottom.topLeft).isEqualTo(quad.topLeft)
+        assertThat(movedBottom.topRight).isEqualTo(quad.topRight)
+
+        val movedRight = QuadGeometry.translateDisplayEdge(
+            displayQuad = quad,
+            edge = QuadEdge.RIGHT,
+            dx = -0.1f,
+            dy = 0.12f,
+        )
+        assertThat(movedRight.topRight.x).isWithin(0.0001f).of(0.70f)
+        assertThat(movedRight.bottomRight.x).isWithin(0.0001f).of(0.75f)
+        assertThat(movedRight.topRight.y).isWithin(0.0001f).of(0.25f)
+        assertThat(movedRight.bottomRight.y).isWithin(0.0001f).of(0.80f)
+    }
+
+    @Test
+    fun `translateDisplayEdge clamps uniformly at border and prevents crossing opposite edge`() {
+        val tiltedBottom = QuadPoints(
+            topLeft = NormalizedPoint(0.2f, 0.2f),
+            topRight = NormalizedPoint(0.8f, 0.2f),
+            bottomRight = NormalizedPoint(0.8f, 0.9f),
+            bottomLeft = NormalizedPoint(0.2f, 0.75f),
+        )
+
+        val clampedAtBottom = QuadGeometry.translateDisplayEdge(
+            displayQuad = tiltedBottom,
+            edge = QuadEdge.BOTTOM,
+            dx = 0f,
+            dy = 0.25f,
+        )
+        assertThat(clampedAtBottom.bottomRight.y).isWithin(0.0001f).of(1.0f)
+        assertThat(clampedAtBottom.bottomLeft.y).isWithin(0.0001f).of(0.85f)
+
+        val preventedFlip = QuadGeometry.translateDisplayEdge(
+            displayQuad = tiltedBottom,
+            edge = QuadEdge.BOTTOM,
+            dx = 0f,
+            dy = -0.8f,
+        )
+        assertThat(preventedFlip).isEqualTo(tiltedBottom)
+    }
+
+    @Test
+    fun `translateDisplayEdge works seamlessly when image is rotated 90 degrees`() {
+        val orig = QuadPoints(
+            topLeft = NormalizedPoint(0.2f, 0.2f),
+            topRight = NormalizedPoint(0.8f, 0.2f),
+            bottomRight = NormalizedPoint(0.8f, 0.8f),
+            bottomLeft = NormalizedPoint(0.2f, 0.8f),
+        )
+        val display = QuadGeometry.rotateQuadForDisplay(orig, 90)
+        // After 90 deg CW rotation, topRight->bottomRight lies horizontally along the bottom visual edge (y = 0.8)
+        val updatedDisplay = QuadGeometry.translateDisplayEdge(
+            displayQuad = display,
+            edge = QuadEdge.RIGHT,
+            dx = 0f,
+            dy = -0.1f,
+        )
+        val updatedOrig = QuadGeometry.unrotateQuadFromDisplay(updatedDisplay, 90)
+
+        assertThat(updatedOrig.topRight.x).isWithin(0.0001f).of(0.7f)
+        assertThat(updatedOrig.bottomRight.x).isWithin(0.0001f).of(0.7f)
+        assertThat(updatedOrig.topLeft.x).isWithin(0.0001f).of(0.2f)
+        assertThat(updatedOrig.bottomLeft.x).isWithin(0.0001f).of(0.2f)
+    }
+
+    @Test
+    fun `computeLoupeRegion computes centered zoom crop and clips safely near edges`() {
+        val centerRegion = QuadGeometry.computeLoupeRegion(
+            focus = NormalizedPoint(0.5f, 0.5f),
+            bitmapWidth = 2000,
+            bitmapHeight = 3000,
+            fittedWidthPx = 1000f,
+            loupeDiameterPx = 300f,
+            zoom = 2.5f,
+        )
+        assertThat(centerRegion).isNotNull()
+        assertThat(centerRegion!!.srcW).isEqualTo(240)
+        assertThat(centerRegion.srcH).isEqualTo(240)
+        assertThat(centerRegion.srcX).isEqualTo(880)
+        assertThat(centerRegion.srcY).isEqualTo(1380)
+        assertThat(centerRegion.dstX).isEqualTo(0)
+        assertThat(centerRegion.dstY).isEqualTo(0)
+        assertThat(centerRegion.dstW).isEqualTo(300)
+        assertThat(centerRegion.dstH).isEqualTo(300)
+
+        val cornerRegion = QuadGeometry.computeLoupeRegion(
+            focus = NormalizedPoint(0f, 0f),
+            bitmapWidth = 2000,
+            bitmapHeight = 3000,
+            fittedWidthPx = 1000f,
+            loupeDiameterPx = 300f,
+            zoom = 2.5f,
+        )
+        assertThat(cornerRegion).isNotNull()
+        assertThat(cornerRegion!!.srcX).isEqualTo(0)
+        assertThat(cornerRegion.srcY).isEqualTo(0)
+        assertThat(cornerRegion.srcW).isEqualTo(120)
+        assertThat(cornerRegion.srcH).isEqualTo(120)
+        assertThat(cornerRegion.dstX).isEqualTo(150)
+        assertThat(cornerRegion.dstY).isEqualTo(150)
+        assertThat(cornerRegion.dstW).isEqualTo(150)
+        assertThat(cornerRegion.dstH).isEqualTo(150)
+    }
 }

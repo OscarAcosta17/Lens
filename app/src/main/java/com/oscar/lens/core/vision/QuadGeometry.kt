@@ -5,7 +5,26 @@ import com.oscar.lens.domain.model.QuadPoints
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+
+enum class QuadEdge {
+    TOP,
+    RIGHT,
+    BOTTOM,
+    LEFT,
+}
+
+data class LoupeCropRegion(
+    val srcX: Int,
+    val srcY: Int,
+    val srcW: Int,
+    val srcH: Int,
+    val dstX: Int,
+    val dstY: Int,
+    val dstW: Int,
+    val dstH: Int,
+)
 
 object QuadGeometry {
 
@@ -164,6 +183,130 @@ object QuadGeometry {
             topRight = rotatePointClockwise(quad.topRight, rotationDegrees),
             bottomRight = rotatePointClockwise(quad.bottomRight, rotationDegrees),
             bottomLeft = rotatePointClockwise(quad.bottomLeft, rotationDegrees),
+        )
+    }
+
+    fun unrotateQuadFromDisplay(displayQuad: QuadPoints, rotationDegrees: Int): QuadPoints {
+        return QuadPoints(
+            topLeft = unrotatePoint(displayQuad.topLeft, rotationDegrees),
+            topRight = unrotatePoint(displayQuad.topRight, rotationDegrees),
+            bottomRight = unrotatePoint(displayQuad.bottomRight, rotationDegrees),
+            bottomLeft = unrotatePoint(displayQuad.bottomLeft, rotationDegrees),
+        )
+    }
+
+    fun translateDisplayEdge(
+        displayQuad: QuadPoints,
+        edge: QuadEdge,
+        dx: Float,
+        dy: Float,
+        minAreaRatio: Float = 0.02f,
+    ): QuadPoints {
+        val (a, b) = when (edge) {
+            QuadEdge.TOP -> displayQuad.topLeft to displayQuad.topRight
+            QuadEdge.RIGHT -> displayQuad.topRight to displayQuad.bottomRight
+            QuadEdge.BOTTOM -> displayQuad.bottomRight to displayQuad.bottomLeft
+            QuadEdge.LEFT -> displayQuad.bottomLeft to displayQuad.topLeft
+        }
+        val isHorizontal = abs(b.x - a.x) >= abs(b.y - a.y)
+        val (aNew, bNew) = if (isHorizontal) {
+            val minDy = -min(a.y, b.y)
+            val maxDy = 1f - max(a.y, b.y)
+            val stepY = dy.coerceIn(minDy, maxDy)
+            clampPoint(a.x, a.y + stepY) to clampPoint(b.x, b.y + stepY)
+        } else {
+            val minDx = -min(a.x, b.x)
+            val maxDx = 1f - max(a.x, b.x)
+            val stepX = dx.coerceIn(minDx, maxDx)
+            clampPoint(a.x + stepX, a.y) to clampPoint(b.x + stepX, b.y)
+        }
+
+        val candidate = when (edge) {
+            QuadEdge.TOP -> displayQuad.copy(topLeft = aNew, topRight = bNew)
+            QuadEdge.RIGHT -> displayQuad.copy(topRight = aNew, bottomRight = bNew)
+            QuadEdge.BOTTOM -> displayQuad.copy(bottomRight = aNew, bottomLeft = bNew)
+            QuadEdge.LEFT -> displayQuad.copy(bottomLeft = aNew, topLeft = bNew)
+        }
+
+        if (isValidDocumentQuad(displayQuad, minAreaRatio)) {
+            val prevSign = windingSign(displayQuad)
+            val nextSign = windingSign(candidate)
+            if (prevSign != 0 && nextSign != prevSign) {
+                return displayQuad
+            }
+            if (!isValidDocumentQuad(candidate, minAreaRatio)) {
+                return displayQuad
+            }
+        }
+        return candidate
+    }
+
+    private fun windingSign(quad: QuadPoints): Int {
+        val pts = quad.asList()
+        var sign = 0
+        for (i in pts.indices) {
+            val p0 = pts[i]
+            val p1 = pts[(i + 1) % 4]
+            val p2 = pts[(i + 2) % 4]
+            val cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x)
+            if (abs(cross) < 1e-6f) return 0
+            val s = if (cross > 0f) 1 else -1
+            if (sign == 0) sign = s else if (sign != s) return 0
+        }
+        return sign
+    }
+
+    fun computeLoupeRegion(
+        focus: NormalizedPoint,
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        fittedWidthPx: Float,
+        loupeDiameterPx: Float,
+        zoom: Float = 2.5f,
+    ): LoupeCropRegion? {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || fittedWidthPx <= 0f || loupeDiameterPx <= 0f || zoom <= 0f) {
+            return null
+        }
+        val bmW = bitmapWidth.toFloat()
+        val bmH = bitmapHeight.toFloat()
+        val bmPerScreenPx = bmW / fittedWidthPx
+        val halfSpanBm = ((loupeDiameterPx / (2f * zoom)) * bmPerScreenPx).coerceAtLeast(1f)
+        val focusX = focus.x.coerceIn(0f, 1f) * bmW
+        val focusY = focus.y.coerceIn(0f, 1f) * bmH
+
+        val idealLeft = focusX - halfSpanBm
+        val idealRight = focusX + halfSpanBm
+        val idealTop = focusY - halfSpanBm
+        val idealBottom = focusY + halfSpanBm
+
+        val srcLeft = idealLeft.coerceIn(0f, bmW)
+        val srcRight = idealRight.coerceIn(0f, bmW)
+        val srcTop = idealTop.coerceIn(0f, bmH)
+        val srcBottom = idealBottom.coerceIn(0f, bmH)
+        if (srcRight <= srcLeft || srcBottom <= srcTop) return null
+
+        val spanBm = 2f * halfSpanBm
+        val dstLeft = ((srcLeft - idealLeft) / spanBm) * loupeDiameterPx
+        val dstRight = ((srcRight - idealLeft) / spanBm) * loupeDiameterPx
+        val dstTop = ((srcTop - idealTop) / spanBm) * loupeDiameterPx
+        val dstBottom = ((srcBottom - idealTop) / spanBm) * loupeDiameterPx
+
+        val srcX = srcLeft.roundToInt().coerceIn(0, bitmapWidth - 1)
+        val srcY = srcTop.roundToInt().coerceIn(0, bitmapHeight - 1)
+        val srcW = (srcRight.roundToInt() - srcX).coerceIn(1, bitmapWidth - srcX)
+        val srcH = (srcBottom.roundToInt() - srcY).coerceIn(1, bitmapHeight - srcY)
+        val dstW = (dstRight - dstLeft).roundToInt().coerceAtLeast(1)
+        val dstH = (dstBottom - dstTop).roundToInt().coerceAtLeast(1)
+
+        return LoupeCropRegion(
+            srcX = srcX,
+            srcY = srcY,
+            srcW = srcW,
+            srcH = srcH,
+            dstX = dstLeft.roundToInt(),
+            dstY = dstTop.roundToInt(),
+            dstW = dstW,
+            dstH = dstH,
         )
     }
 
