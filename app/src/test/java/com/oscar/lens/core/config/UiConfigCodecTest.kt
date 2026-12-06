@@ -4,12 +4,14 @@ import com.google.common.truth.Truth.assertThat
 import com.oscar.lens.domain.model.AnimationUiConfig
 import com.oscar.lens.domain.model.AnnouncementBannerConfig
 import com.oscar.lens.domain.model.CameraUiConfig
+import com.oscar.lens.domain.model.DarkStyleOption
 import com.oscar.lens.domain.model.LibrarySortOrder
 import com.oscar.lens.domain.model.LibraryUiConfig
 import com.oscar.lens.domain.model.LibraryViewMode
 import com.oscar.lens.domain.model.RemoteUiConfig
 import com.oscar.lens.domain.model.ThemeModeOption
 import com.oscar.lens.domain.model.ThemeUiConfig
+import com.oscar.lens.domain.model.TransitionStyle
 import org.junit.Test
 
 class UiConfigCodecTest {
@@ -20,6 +22,7 @@ class UiConfigCodecTest {
             schemaVersion = 2,
             theme = ThemeUiConfig(
                 themeMode = ThemeModeOption.DARK,
+                darkStyle = DarkStyleOption.MATTE_BLACK,
                 useDynamicColor = false,
                 primaryHex = "#4F46E5",
                 primaryDarkHex = "#818CF8",
@@ -58,6 +61,8 @@ class UiConfigCodecTest {
                 durationScale = 1.25f,
                 listItemAnimations = false,
                 selectionScaleEffect = true,
+                viewTransition = TransitionStyle.SLIDE,
+                screenTransition = TransitionStyle.FADE_SCALE,
             ),
             announcement = AnnouncementBannerConfig(
                 id = "notice-1",
@@ -79,6 +84,7 @@ class UiConfigCodecTest {
             {
               "theme": {
                 "themeMode": "unknown_mode",
+                "darkStyle": "unknown_dark",
                 "primaryHex": "not-a-hex",
                 "primaryDarkHex": "#123"
               },
@@ -92,7 +98,9 @@ class UiConfigCodecTest {
                 "defaultSortOrder": "invalid"
               },
               "animations": {
-                "durationScale": 10.0
+                "durationScale": 10.0,
+                "viewTransition": "bogus",
+                "screenTransition": "bogus"
               }
             }
         """.trimIndent()
@@ -101,6 +109,7 @@ class UiConfigCodecTest {
         val defaults = RemoteUiConfig()
 
         assertThat(decoded.theme.themeMode).isEqualTo(defaults.theme.themeMode)
+        assertThat(decoded.theme.darkStyle).isEqualTo(DarkStyleOption.STANDARD)
         assertThat(decoded.theme.primaryHex).isEqualTo(defaults.theme.primaryHex)
         assertThat(decoded.theme.primaryDarkHex).isEqualTo(defaults.theme.primaryDarkHex)
         assertThat(decoded.library.searchBarHeightDp).isEqualTo(56)
@@ -111,6 +120,8 @@ class UiConfigCodecTest {
         assertThat(decoded.library.defaultViewMode).isEqualTo(LibraryViewMode.GRID_2)
         assertThat(decoded.library.defaultSortOrder).isEqualTo(LibrarySortOrder.UPDATED_DESC)
         assertThat(decoded.animations.durationScale).isWithin(0.001f).of(1.8f)
+        assertThat(decoded.animations.viewTransition).isEqualTo(TransitionStyle.FADE_SCALE)
+        assertThat(decoded.animations.screenTransition).isEqualTo(TransitionStyle.NONE)
     }
 
     @Test

@@ -7,7 +7,6 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.BuildConfig
-import com.oscar.lens.core.config.UiConfigCodec
 import com.oscar.lens.core.sync.DriveAuthManager
 import com.oscar.lens.core.sync.DriveAuthOutcome
 import com.oscar.lens.core.sync.DriveConsentResult
@@ -18,11 +17,12 @@ import com.oscar.lens.core.updater.ReleaseAsset
 import com.oscar.lens.core.updater.ReleaseInfo
 import com.oscar.lens.core.updater.UpdateCheckResult
 import com.oscar.lens.data.config.UiConfigRepository
-import com.oscar.lens.data.config.UiConfigSyncResult
 import com.oscar.lens.data.preferences.LensPreferences
 import com.oscar.lens.data.preferences.UserSettings
 import com.oscar.lens.data.repository.DocumentRepository
+import com.oscar.lens.domain.model.DarkStyleOption
 import com.oscar.lens.domain.model.RemoteUiConfig
+import com.oscar.lens.domain.model.ThemeModeOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,7 +54,6 @@ data class SettingsScreenExtras(
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val statusMessage: String? = null,
     val pendingDriveConsent: PendingIntent? = null,
-    val isSyncingUiConfig: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -70,9 +69,6 @@ class SettingsViewModel(
 
     val uiConfig: StateFlow<RemoteUiConfig> = uiConfigRepository?.effectiveConfig
         ?: MutableStateFlow(RemoteUiConfig()).asStateFlow()
-
-    val hasLocalUiOverride: StateFlow<Boolean> = uiConfigRepository?.hasLocalOverride
-        ?: MutableStateFlow(false).asStateFlow()
 
     private val _extras = MutableStateFlow(SettingsScreenExtras())
     val extras: StateFlow<SettingsScreenExtras> = _extras.asStateFlow()
@@ -93,45 +89,28 @@ class SettingsViewModel(
         }
     }
 
-    fun setRemoteUiSyncEnabled(enabled: Boolean) {
+    fun setThemeMode(mode: ThemeModeOption) {
         viewModelScope.launch {
-            preferences.setRemoteUiSyncEnabled(enabled)
+            preferences.setUserThemeMode(mode.key)
         }
     }
 
-    fun syncRemoteUiNow() {
-        val repo = uiConfigRepository ?: return
-        if (_extras.value.isSyncingUiConfig) return
+    fun setDarkStyle(style: DarkStyleOption) {
         viewModelScope.launch {
-            _extras.update { it.copy(isSyncingUiConfig = true) }
-            val msg = when (val result = repo.syncIfStale(force = true)) {
-                UiConfigSyncResult.Updated -> "Diseño actualizado desde GitHub"
-                UiConfigSyncResult.UpToDate,
-                UiConfigSyncResult.Skipped, -> "El diseño ya está al día"
-                is UiConfigSyncResult.Error -> result.message
-            }
-            _extras.update { it.copy(isSyncingUiConfig = false, statusMessage = msg) }
+            preferences.setUserDarkStyle(style.key)
         }
     }
 
-    fun updateLocalUiConfig(transform: (RemoteUiConfig) -> RemoteUiConfig) {
-        val repo = uiConfigRepository ?: return
-        val updated = transform(uiConfig.value)
+    fun setUseDynamicColor(enabled: Boolean) {
         viewModelScope.launch {
-            repo.saveLocalOverride(updated)
+            preferences.setUserUseDynamicColor(enabled)
         }
     }
 
-    fun resetLocalUiOverride() {
-        val repo = uiConfigRepository ?: return
+    fun setAccentPalette(lightHex: String, darkHex: String) {
         viewModelScope.launch {
-            repo.clearLocalOverride()
-            _extras.update { it.copy(statusMessage = "Diseño restablecido al perfil remoto") }
+            preferences.setUserAccentPalette(lightHex, darkHex)
         }
-    }
-
-    fun exportUiConfigJson(): String {
-        return uiConfigRepository?.exportCurrentJson() ?: UiConfigCodec.encode(uiConfig.value)
     }
 
     fun setDriveAutoSync(enabled: Boolean) {

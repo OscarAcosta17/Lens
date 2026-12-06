@@ -31,6 +31,11 @@ data class UserSettings(
     val userLibraryViewMode: String? = null,
     val userLibrarySortOrder: String? = null,
     val dismissedAnnouncementId: String? = null,
+    val userThemeMode: String? = null,
+    val userDarkStyle: String? = null,
+    val userUseDynamicColor: Boolean? = null,
+    val userPrimaryHex: String? = null,
+    val userPrimaryDarkHex: String? = null,
 )
 
 class LensPreferences(private val context: Context) {
@@ -52,6 +57,11 @@ class LensPreferences(private val context: Context) {
         val USER_LIBRARY_VIEW_MODE = stringPreferencesKey("user_library_view_mode")
         val USER_LIBRARY_SORT_ORDER = stringPreferencesKey("user_library_sort_order")
         val DISMISSED_ANNOUNCEMENT_ID = stringPreferencesKey("dismissed_announcement_id")
+        val USER_THEME_MODE = stringPreferencesKey("user_theme_mode")
+        val USER_DARK_STYLE = stringPreferencesKey("user_dark_style")
+        val USER_USE_DYNAMIC_COLOR = booleanPreferencesKey("user_use_dynamic_color")
+        val USER_PRIMARY_HEX = stringPreferencesKey("user_primary_hex")
+        val USER_PRIMARY_DARK_HEX = stringPreferencesKey("user_primary_dark_hex")
         val LEGACY_GITHUB_TOKEN = stringPreferencesKey("github_token")
     }
 
@@ -73,6 +83,11 @@ class LensPreferences(private val context: Context) {
             userLibraryViewMode = prefs[Keys.USER_LIBRARY_VIEW_MODE],
             userLibrarySortOrder = prefs[Keys.USER_LIBRARY_SORT_ORDER],
             dismissedAnnouncementId = prefs[Keys.DISMISSED_ANNOUNCEMENT_ID],
+            userThemeMode = prefs[Keys.USER_THEME_MODE],
+            userDarkStyle = prefs[Keys.USER_DARK_STYLE],
+            userUseDynamicColor = prefs[Keys.USER_USE_DYNAMIC_COLOR],
+            userPrimaryHex = prefs[Keys.USER_PRIMARY_HEX],
+            userPrimaryDarkHex = prefs[Keys.USER_PRIMARY_DARK_HEX],
         )
     }
 
@@ -192,6 +207,37 @@ class LensPreferences(private val context: Context) {
             } else {
                 it[Keys.DISMISSED_ANNOUNCEMENT_ID] = id
             }
+        }
+    }
+
+    suspend fun setUserThemeMode(modeKey: String?) {
+        context.lensDataStore.edit {
+            if (modeKey.isNullOrBlank()) {
+                it.remove(Keys.USER_THEME_MODE)
+            } else {
+                it[Keys.USER_THEME_MODE] = modeKey
+            }
+        }
+    }
+
+    suspend fun setUserDarkStyle(styleKey: String?) {
+        context.lensDataStore.edit {
+            if (styleKey.isNullOrBlank()) {
+                it.remove(Keys.USER_DARK_STYLE)
+            } else {
+                it[Keys.USER_DARK_STYLE] = styleKey
+            }
+        }
+    }
+
+    suspend fun setUserUseDynamicColor(enabled: Boolean) {
+        context.lensDataStore.edit { it[Keys.USER_USE_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setUserAccentPalette(lightHex: String, darkHex: String) {
+        context.lensDataStore.edit {
+            it[Keys.USER_PRIMARY_HEX] = lightHex
+            it[Keys.USER_PRIMARY_DARK_HEX] = darkHex
         }
     }
 }

@@ -3,12 +3,14 @@ package com.oscar.lens.core.config
 import com.oscar.lens.domain.model.AnimationUiConfig
 import com.oscar.lens.domain.model.AnnouncementBannerConfig
 import com.oscar.lens.domain.model.CameraUiConfig
+import com.oscar.lens.domain.model.DarkStyleOption
 import com.oscar.lens.domain.model.LibrarySortOrder
 import com.oscar.lens.domain.model.LibraryUiConfig
 import com.oscar.lens.domain.model.LibraryViewMode
 import com.oscar.lens.domain.model.RemoteUiConfig
 import com.oscar.lens.domain.model.ThemeModeOption
 import com.oscar.lens.domain.model.ThemeUiConfig
+import com.oscar.lens.domain.model.TransitionStyle
 import org.json.JSONObject
 
 object UiConfigCodec {
@@ -42,6 +44,7 @@ object UiConfigCodec {
             val d = defaults.theme
             ThemeUiConfig(
                 themeMode = ThemeModeOption.fromKey(themeObj.optString("themeMode")) ?: d.themeMode,
+                darkStyle = DarkStyleOption.fromKey(themeObj.optString("darkStyle")) ?: d.darkStyle,
                 useDynamicColor = themeObj.optBoolean("useDynamicColor", d.useDynamicColor),
                 primaryHex = validHexOr(themeObj.optString("primaryHex"), d.primaryHex),
                 primaryDarkHex = validHexOr(themeObj.optString("primaryDarkHex"), d.primaryDarkHex),
@@ -105,6 +108,8 @@ object UiConfigCodec {
                     .coerceIn(0.5f, 1.8f),
                 listItemAnimations = animObj.optBoolean("listItemAnimations", d.listItemAnimations),
                 selectionScaleEffect = animObj.optBoolean("selectionScaleEffect", d.selectionScaleEffect),
+                viewTransition = TransitionStyle.fromKey(animObj.optString("viewTransition")) ?: d.viewTransition,
+                screenTransition = TransitionStyle.fromKey(animObj.optString("screenTransition")) ?: d.screenTransition,
             )
         } else {
             defaults.animations
@@ -146,6 +151,7 @@ object UiConfigCodec {
             "theme",
             JSONObject().apply {
                 put("themeMode", config.theme.themeMode.key)
+                put("darkStyle", config.theme.darkStyle.key)
                 put("useDynamicColor", config.theme.useDynamicColor)
                 put("primaryHex", config.theme.primaryHex)
                 put("primaryDarkHex", config.theme.primaryDarkHex)
@@ -196,6 +202,8 @@ object UiConfigCodec {
                 put("durationScale", config.animations.durationScale.toDouble())
                 put("listItemAnimations", config.animations.listItemAnimations)
                 put("selectionScaleEffect", config.animations.selectionScaleEffect)
+                put("viewTransition", config.animations.viewTransition.key)
+                put("screenTransition", config.animations.screenTransition.key)
             },
         )
 

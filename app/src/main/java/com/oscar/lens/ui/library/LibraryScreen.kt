@@ -6,6 +6,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -15,6 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -130,6 +134,7 @@ import com.oscar.lens.domain.model.Folder
 import com.oscar.lens.domain.model.LibrarySortOrder
 import com.oscar.lens.domain.model.LibraryUiConfig
 import com.oscar.lens.domain.model.LibraryViewMode
+import com.oscar.lens.domain.model.TransitionStyle
 import com.oscar.lens.ui.components.PdfQualityPickerDialog
 import com.oscar.lens.ui.theme.LocalLensUiConfig
 import java.io.File
@@ -594,7 +599,20 @@ fun LibraryScreenContent(
                         targetState = state.viewMode,
                         transitionSpec = {
                             val dur = animCfg.durationMillis(220)
-                            fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+                            if (!animCfg.enabled || dur == 0) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                when (animCfg.viewTransition) {
+                                    TransitionStyle.NONE -> EnterTransition.None togetherWith ExitTransition.None
+                                    TransitionStyle.FADE -> fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+                                    TransitionStyle.FADE_SCALE ->
+                                        (fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.97f)) togetherWith
+                                            fadeOut(tween(dur))
+                                    TransitionStyle.SLIDE ->
+                                        (slideInHorizontally(tween(dur)) { it / 8 } + fadeIn(tween(dur))) togetherWith
+                                            (slideOutHorizontally(tween(dur)) { -it / 8 } + fadeOut(tween(dur)))
+                                }
+                            }
                         },
                         modifier = Modifier
                             .weight(1f)

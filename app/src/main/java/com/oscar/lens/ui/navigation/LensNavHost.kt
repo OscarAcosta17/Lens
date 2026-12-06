@@ -2,6 +2,12 @@ package com.oscar.lens.ui.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.oscar.lens.di.LensAppContainer
+import com.oscar.lens.domain.model.TransitionStyle
 import com.oscar.lens.ui.camera.CameraScreen
 import com.oscar.lens.ui.camera.CameraViewModel
 import com.oscar.lens.ui.detail.DocumentDetailScreen
@@ -27,6 +34,7 @@ import com.oscar.lens.ui.library.LibraryViewModel
 import com.oscar.lens.ui.library.TrashScreen
 import com.oscar.lens.ui.settings.SettingsScreen
 import com.oscar.lens.ui.settings.SettingsViewModel
+import com.oscar.lens.ui.theme.LocalLensUiConfig
 import com.oscar.lens.ui.viewModelFactory
 
 object LensRoutes {
@@ -49,6 +57,9 @@ fun LensNavHost(
 ) {
     val navController = rememberNavController()
     var handledLaunchShortcut by rememberSaveable { mutableStateOf(false) }
+    val animCfg = LocalLensUiConfig.current.animations
+    val screenDur = animCfg.durationMillis(220)
+    val screenStyle = if (!animCfg.enabled || screenDur == 0) TransitionStyle.NONE else animCfg.screenTransition
 
     LaunchedEffect(openCameraOnStart) {
         if (openCameraOnStart && !handledLaunchShortcut) {
@@ -61,10 +72,38 @@ fun LensNavHost(
     NavHost(
         navController = navController,
         startDestination = LensRoutes.LIBRARY,
-        enterTransition = { EnterTransition.None },
-        exitTransition = { ExitTransition.None },
-        popEnterTransition = { EnterTransition.None },
-        popExitTransition = { ExitTransition.None },
+        enterTransition = {
+            when (screenStyle) {
+                TransitionStyle.NONE -> EnterTransition.None
+                TransitionStyle.FADE -> fadeIn(tween(screenDur))
+                TransitionStyle.FADE_SCALE -> fadeIn(tween(screenDur)) + scaleIn(tween(screenDur), initialScale = 0.97f)
+                TransitionStyle.SLIDE -> slideInHorizontally(tween(screenDur)) { it / 4 } + fadeIn(tween(screenDur))
+            }
+        },
+        exitTransition = {
+            when (screenStyle) {
+                TransitionStyle.NONE -> ExitTransition.None
+                TransitionStyle.FADE,
+                TransitionStyle.FADE_SCALE, -> fadeOut(tween(screenDur))
+                TransitionStyle.SLIDE -> slideOutHorizontally(tween(screenDur)) { -it / 6 } + fadeOut(tween(screenDur))
+            }
+        },
+        popEnterTransition = {
+            when (screenStyle) {
+                TransitionStyle.NONE -> EnterTransition.None
+                TransitionStyle.FADE,
+                TransitionStyle.FADE_SCALE, -> fadeIn(tween(screenDur))
+                TransitionStyle.SLIDE -> slideInHorizontally(tween(screenDur)) { -it / 6 } + fadeIn(tween(screenDur))
+            }
+        },
+        popExitTransition = {
+            when (screenStyle) {
+                TransitionStyle.NONE -> ExitTransition.None
+                TransitionStyle.FADE,
+                TransitionStyle.FADE_SCALE, -> fadeOut(tween(screenDur))
+                TransitionStyle.SLIDE -> slideOutHorizontally(tween(screenDur)) { it / 4 } + fadeOut(tween(screenDur))
+            }
+        },
     ) {
         composable(LensRoutes.LIBRARY) {
             val vm: LibraryViewModel = viewModel(

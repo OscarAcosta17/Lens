@@ -4,7 +4,9 @@ import com.oscar.lens.core.config.RemoteUiConfigClient
 import com.oscar.lens.core.config.RemoteUiConfigFetchResult
 import com.oscar.lens.core.config.UiConfigCodec
 import com.oscar.lens.data.preferences.LensPreferences
+import com.oscar.lens.domain.model.DarkStyleOption
 import com.oscar.lens.domain.model.RemoteUiConfig
+import com.oscar.lens.domain.model.ThemeModeOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,12 +33,26 @@ class UiConfigRepository(
 
     val effectiveConfig: StateFlow<RemoteUiConfig> = preferences.settings
         .map { settings ->
-            val overrideJson = settings.localUiOverrideJson
-            when {
-                !overrideJson.isNullOrBlank() -> UiConfigCodec.decodeOrDefault(overrideJson)
+            val base = when {
                 !settings.cachedRemoteUiJson.isNullOrBlank() -> UiConfigCodec.decodeOrDefault(settings.cachedRemoteUiJson)
                 else -> RemoteUiConfig()
             }
+            val resolvedThemeMode = ThemeModeOption.fromKey(settings.userThemeMode) ?: base.theme.themeMode
+            val resolvedDarkStyle = DarkStyleOption.fromKey(settings.userDarkStyle) ?: base.theme.darkStyle
+            val resolvedDynamic = settings.userUseDynamicColor ?: base.theme.useDynamicColor
+            val resolvedPrimary = settings.userPrimaryHex?.takeIf { UiConfigCodec.isValidHexColor(it) }
+                ?: base.theme.primaryHex
+            val resolvedPrimaryDark = settings.userPrimaryDarkHex?.takeIf { UiConfigCodec.isValidHexColor(it) }
+                ?: base.theme.primaryDarkHex
+            base.copy(
+                theme = base.theme.copy(
+                    themeMode = resolvedThemeMode,
+                    darkStyle = resolvedDarkStyle,
+                    useDynamicColor = resolvedDynamic,
+                    primaryHex = resolvedPrimary,
+                    primaryDarkHex = resolvedPrimaryDark,
+                ),
+            )
         }
         .stateIn(scope, SharingStarted.Eagerly, RemoteUiConfig())
 

@@ -52,8 +52,38 @@ enum class ThemeModeOption(
     }
 }
 
+enum class DarkStyleOption(
+    val key: String,
+    val displayName: String,
+) {
+    STANDARD("standard", "Estándar"),
+    MATTE_BLACK("matte_black", "Negro mate");
+
+    companion object {
+        fun fromKey(key: String?): DarkStyleOption? {
+            if (key.isNullOrBlank()) return null
+            return entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+        }
+    }
+}
+
+enum class TransitionStyle(val key: String) {
+    NONE("none"),
+    FADE("fade"),
+    FADE_SCALE("fade_scale"),
+    SLIDE("slide");
+
+    companion object {
+        fun fromKey(key: String?): TransitionStyle? {
+            if (key.isNullOrBlank()) return null
+            return entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+        }
+    }
+}
+
 data class ThemeUiConfig(
     val themeMode: ThemeModeOption = ThemeModeOption.SYSTEM,
+    val darkStyle: DarkStyleOption = DarkStyleOption.STANDARD,
     val useDynamicColor: Boolean = true,
     val primaryHex: String = "#0D9488",
     val primaryDarkHex: String = "#2DD4BF",
@@ -95,6 +125,8 @@ data class AnimationUiConfig(
     val durationScale: Float = 1.0f,
     val listItemAnimations: Boolean = true,
     val selectionScaleEffect: Boolean = true,
+    val viewTransition: TransitionStyle = TransitionStyle.FADE_SCALE,
+    val screenTransition: TransitionStyle = TransitionStyle.NONE,
 ) {
     fun durationMillis(baseMs: Int): Int {
         if (!enabled) return 0

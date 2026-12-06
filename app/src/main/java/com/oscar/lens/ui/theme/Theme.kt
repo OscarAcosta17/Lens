@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.oscar.lens.core.config.UiConfigCodec
+import com.oscar.lens.domain.model.DarkStyleOption
 import com.oscar.lens.domain.model.RemoteUiConfig
 import com.oscar.lens.domain.model.ThemeModeOption
 import com.oscar.lens.domain.model.ThemeUiConfig
@@ -84,6 +85,18 @@ private fun buildCustomDarkColorScheme(theme: ThemeUiConfig): ColorScheme {
     )
 }
 
+private fun ColorScheme.applyMatteBlack(): ColorScheme = copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0C0C0C),
+    surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF171717),
+    surfaceContainerHighest = Color(0xFF1E1E1E),
+    surfaceVariant = Color(0xFF181818),
+    outlineVariant = Color(0xFF262626),
+)
+
 object LensColors {
     val CameraSurface = Color(0xFF0D0F14)
     val CameraControlsScrim = Color(0xB30D0F14)
@@ -105,12 +118,23 @@ fun LensTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colorScheme = if (darkTheme) {
+        val baseDark = if (dynamicColor) {
+            dynamicDarkColorScheme(context)
+        } else {
+            buildCustomDarkColorScheme(uiConfig.theme)
         }
-        darkTheme -> buildCustomDarkColorScheme(uiConfig.theme)
-        else -> buildCustomLightColorScheme(uiConfig.theme)
+        if (uiConfig.theme.darkStyle == DarkStyleOption.MATTE_BLACK) {
+            baseDark.applyMatteBlack()
+        } else {
+            baseDark
+        }
+    } else {
+        if (dynamicColor) {
+            dynamicLightColorScheme(context)
+        } else {
+            buildCustomLightColorScheme(uiConfig.theme)
+        }
     }
 
     CompositionLocalProvider(LocalLensUiConfig provides uiConfig) {

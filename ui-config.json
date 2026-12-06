@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "theme": {
     "themeMode": "system",
+    "darkStyle": "standard",
     "useDynamicColor": true,
     "primaryHex": "#0D9488",
     "primaryDarkHex": "#2DD4BF",
@@ -39,6 +40,8 @@
     "enabled": true,
     "durationScale": 1.0,
     "listItemAnimations": true,
-    "selectionScaleEffect": true
+    "selectionScaleEffect": true,
+    "viewTransition": "fade_scale",
+    "screenTransition": "none"
   }
 }
