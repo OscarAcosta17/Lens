@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.oscar.lens.core.vision.BitmapDecoder
 import com.oscar.lens.domain.model.DocumentDetail
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -80,24 +81,23 @@ class DocumentExporter(private val context: Context) {
         val tempFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
 
         try {
-            val pdfPages = detail.pages.map { page ->
-                val bmp = BitmapDecoder.decodeSampledWithExif(page.renderedPath, quality.maxLongEdge)
-                try {
-                    val baos = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, quality.jpegQuality, baos)
-                    PdfImagePage(
-                        jpegBytes = baos.toByteArray(),
-                        pixelWidth = bmp.width,
-                        pixelHeight = bmp.height,
-                        ocrLines = page.ocrLines,
-                    )
-                } finally {
-                    if (!bmp.isRecycled) bmp.recycle()
+            BufferedOutputStream(FileOutputStream(tempFile), 32 * 1024).use { out ->
+                JpegPdfWriter.writePdfStreaming(detail.pages.size, out) { idx ->
+                    val page = detail.pages[idx]
+                    val bmp = BitmapDecoder.decodeSampledWithExif(page.renderedPath, quality.maxLongEdge)
+                    try {
+                        val baos = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, quality.jpegQuality, baos)
+                        PdfImagePage(
+                            jpegBytes = baos.toByteArray(),
+                            pixelWidth = bmp.width,
+                            pixelHeight = bmp.height,
+                            ocrLines = page.ocrLines,
+                        )
+                    } finally {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    }
                 }
-            }
-
-            FileOutputStream(tempFile).use { out ->
-                JpegPdfWriter.writePdf(pdfPages, out)
             }
             if (outputFile.exists()) outputFile.delete()
             if (!tempFile.renameTo(outputFile)) {

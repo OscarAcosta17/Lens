@@ -167,7 +167,11 @@ class SettingsViewModel(
             if (ids.isEmpty()) {
                 _extras.update { it.copy(statusMessage = "Todos tus documentos ya están en Drive") }
             } else {
-                syncScheduler.enqueueAllPending(ids, current.driveWifiOnly)
+                syncScheduler.enqueueAllPending(
+                    documentIds = ids,
+                    wifiOnly = current.driveWifiOnly,
+                    requireBatteryNotLow = false,
+                )
                 _extras.update {
                     it.copy(statusMessage = "Encolados ${ids.size} documento(s) para subir a Drive")
                 }
@@ -199,11 +203,13 @@ class SettingsViewModel(
             _extras.update { it.copy(updateState = UpdateUiState.Checking) }
             when (val result = GitHubUpdater.checkForUpdate()) {
                 is UpdateCheckResult.UpToDate -> {
+                    runCatching { preferences.setLastUpdateCheckMillis(System.currentTimeMillis()) }
                     _extras.update {
                         it.copy(updateState = UpdateUiState.UpToDate(result.currentVersion))
                     }
                 }
                 is UpdateCheckResult.UpdateAvailable -> {
+                    runCatching { preferences.setLastUpdateCheckMillis(System.currentTimeMillis()) }
                     _extras.update {
                         it.copy(updateState = UpdateUiState.Available(result.release, result.apkAsset))
                     }
@@ -223,18 +229,25 @@ class SettingsViewModel(
                 it.copy(updateState = UpdateUiState.Downloading(release, 0L, asset.sizeBytes))
             }
             try {
+                var lastProgressUpdateMs = 0L
                 val apkFile = GitHubUpdater.downloadApkStreaming(
                     context = appContext,
                     asset = asset,
                 ) { downloaded, total ->
-                    _extras.update {
-                        it.copy(
-                            updateState = UpdateUiState.Downloading(
-                                release = release,
-                                downloadedBytes = downloaded,
-                                totalBytes = if (total > 0) total else asset.sizeBytes,
-                            ),
-                        )
+                    val effectiveTotal = if (total > 0L) total else asset.sizeBytes
+                    val now = System.currentTimeMillis()
+                    val finished = effectiveTotal > 0L && downloaded >= effectiveTotal
+                    if (now - lastProgressUpdateMs >= 120L || finished) {
+                        lastProgressUpdateMs = now
+                        _extras.update {
+                            it.copy(
+                                updateState = UpdateUiState.Downloading(
+                                    release = release,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = effectiveTotal,
+                                ),
+                            )
+                        }
                     }
                 }
                 refreshCacheSize()

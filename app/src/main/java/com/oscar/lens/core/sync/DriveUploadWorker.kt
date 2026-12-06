@@ -17,6 +17,7 @@ class DriveUploadWorker(
 
     companion object {
         const val KEY_DOCUMENT_ID = "document_id"
+        const val MAX_RETRY_ATTEMPTS = 4
     }
 
     override suspend fun doWork(): Result {
@@ -59,15 +60,25 @@ class DriveUploadWorker(
             Result.success()
         } catch (e: DriveHttpException) {
             if (e.statusCode in 500..599 || e.statusCode == 429) {
-                repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
-                Result.retry()
+                if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+                    repository.updateDriveSyncStatus(documentId, DriveSyncStatus.FAILED)
+                    Result.failure()
+                } else {
+                    repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
+                    Result.retry()
+                }
             } else {
                 repository.updateDriveSyncStatus(documentId, DriveSyncStatus.FAILED)
                 Result.failure()
             }
         } catch (_: IOException) {
-            repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
-            Result.retry()
+            if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+                repository.updateDriveSyncStatus(documentId, DriveSyncStatus.FAILED)
+                Result.failure()
+            } else {
+                repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
+                Result.retry()
+            }
         } catch (_: Exception) {
             repository.updateDriveSyncStatus(documentId, DriveSyncStatus.FAILED)
             Result.failure()

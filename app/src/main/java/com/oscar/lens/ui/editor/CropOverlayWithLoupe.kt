@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,8 @@ import com.oscar.lens.core.vision.QuadGeometry
 import com.oscar.lens.domain.model.NormalizedPoint
 import com.oscar.lens.domain.model.QuadPoints
 import com.oscar.lens.ui.theme.LensColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.hypot
 
@@ -65,19 +68,28 @@ fun CropOverlayWithLoupe(
     modifier: Modifier = Modifier,
 ) {
     val normalizedRotation = QuadGeometry.normalizeRotation(rotationDegrees)
-    val displayBitmap = remember(bitmap, normalizedRotation) {
-        rotateBitmapForDisplay(bitmap, normalizedRotation)
+    var rotatedState by remember(bitmap) { mutableStateOf(bitmap to 0) }
+    LaunchedEffect(bitmap, normalizedRotation) {
+        if (normalizedRotation == 0) {
+            rotatedState = bitmap to 0
+        } else {
+            val rotated = withContext(Dispatchers.Default) {
+                rotateBitmapForDisplay(bitmap, normalizedRotation)
+            }
+            rotatedState = rotated to normalizedRotation
+        }
     }
+    val (displayBitmap, appliedRotation) = rotatedState
     val displayImageBitmap = remember(displayBitmap) {
         displayBitmap.asImageBitmap()
     }
-    val displayQuad = remember(quad, normalizedRotation) {
-        QuadGeometry.rotateQuadForDisplay(quad, normalizedRotation)
+    val displayQuad = remember(quad, appliedRotation) {
+        QuadGeometry.rotateQuadForDisplay(quad, appliedRotation)
     }
 
     val currentQuad by rememberUpdatedState(quad)
     val currentDisplayQuad by rememberUpdatedState(displayQuad)
-    val currentRotation by rememberUpdatedState(normalizedRotation)
+    val currentRotation by rememberUpdatedState(appliedRotation)
     var activeTarget by remember { mutableStateOf<CropDragTarget?>(null) }
 
     BoxWithConstraints(
@@ -120,7 +132,7 @@ fun CropOverlayWithLoupe(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(fittedRect, normalizedRotation) {
+                    .pointerInput(fittedRect, appliedRotation) {
                         detectDragGestures(
                             onDragStart = { startOffset ->
                                 val dq = currentDisplayQuad

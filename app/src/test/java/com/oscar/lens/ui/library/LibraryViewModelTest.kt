@@ -73,6 +73,7 @@ class LibraryViewModelTest {
             storage = FakeStagingStorage(),
             detector = FakeDocumentDetector(),
             batchStore = ScanBatchStore(),
+            defaultDispatcher = testDispatcher,
         )
     }
 

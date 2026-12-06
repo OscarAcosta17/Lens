@@ -20,6 +20,29 @@ class DriveRestClient {
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
         private const val LENS_FOLDER_NAME = "Lens"
         private const val TIMEOUT_MS = 20_000
+        private const val UPLOAD_READ_TIMEOUT_MS = 60_000
+        private const val STREAM_BUFFER_BYTES = 16 * 1024
+
+        internal fun buildMultipartFraming(
+            boundary: String,
+            metadataJson: String,
+        ): Pair<ByteArray, ByteArray> {
+            val header = buildString {
+                append("--").append(boundary).append("\r\n")
+                append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(metadataJson).append("\r\n")
+                append("--").append(boundary).append("\r\n")
+                append("Content-Type: application/pdf\r\n\r\n")
+            }.toByteArray(StandardCharsets.UTF_8)
+            val footer = "\r\n--$boundary--\r\n".toByteArray(StandardCharsets.UTF_8)
+            return header to footer
+        }
+
+        internal fun computeMultipartContentLength(
+            headerBytes: ByteArray,
+            fileLength: Long,
+            footerBytes: ByteArray,
+        ): Long = headerBytes.size.toLong() + fileLength + footerBytes.size.toLong()
     }
 
     fun fetchUserEmail(accessToken: String): String? {
@@ -56,8 +79,8 @@ class DriveRestClient {
     ): String {
         val safeName = if (fileName.endsWith(".pdf", ignoreCase = true)) fileName else "$fileName.pdf"
         if (!existingFileId.isNullOrBlank()) {
-            val updatedId = runCatching {
-                uploadMultipart(
+            try {
+                val updatedId = uploadMultipart(
                     accessToken = accessToken,
                     urlString = "$DRIVE_UPLOAD_URL/$existingFileId?uploadType=multipart&fields=id",
                     method = "PATCH",
@@ -66,8 +89,12 @@ class DriveRestClient {
                     }.toString(),
                     pdfFile = pdfFile,
                 )
-            }.getOrNull()
-            if (!updatedId.isNullOrBlank()) return updatedId
+                if (updatedId.isNotBlank()) return updatedId
+            } catch (e: DriveHttpException) {
+                if (e.statusCode != HttpURLConnection.HTTP_NOT_FOUND) {
+                    throw e
+                }
+            }
         }
 
         val metadata = JSONObject().apply {
@@ -149,25 +176,22 @@ class DriveRestClient {
         pdfFile: File,
     ): String {
         val boundary = "lens_${UUID.randomUUID()}"
+        val (headerBytes, footerBytes) = buildMultipartFraming(boundary, metadataJson)
+        val totalLength = computeMultipartContentLength(headerBytes, pdfFile.length(), footerBytes)
         val url = URL(urlString)
         val conn = openAuthorizedConnection(url, method, accessToken).apply {
+            readTimeout = UPLOAD_READ_TIMEOUT_MS
             doOutput = true
+            setFixedLengthStreamingMode(totalLength)
             setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
         }
         try {
             conn.outputStream.use { out ->
-                val headerPart = buildString {
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
-                    append(metadataJson).append("\r\n")
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Type: application/pdf\r\n\r\n")
-                }
-                out.write(headerPart.toByteArray(StandardCharsets.UTF_8))
+                out.write(headerBytes)
                 pdfFile.inputStream().use { input ->
-                    input.copyTo(out)
+                    input.copyTo(out, STREAM_BUFFER_BYTES)
                 }
-                out.write("\r\n--$boundary--\r\n".toByteArray(StandardCharsets.UTF_8))
+                out.write(footerBytes)
                 out.flush()
             }
 

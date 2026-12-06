@@ -76,12 +76,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,13 +119,13 @@ fun DocumentDetailScreen(
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
-    val detail by viewModel.detail.collectAsState()
-    val folders by viewModel.folders.collectAsState()
-    val isDriveConnected by viewModel.isDriveConnected.collectAsState()
-    val isExporting by viewModel.isExporting.collectAsState()
-    val isRunningOcr by viewModel.isRunningOcr.collectAsState()
-    val ocrDialog by viewModel.ocrDialog.collectAsState()
-    val statusMessage by viewModel.statusMessage.collectAsState()
+    val detail by viewModel.detail.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val isDriveConnected by viewModel.isDriveConnected.collectAsStateWithLifecycle()
+    val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
+    val isRunningOcr by viewModel.isRunningOcr.collectAsStateWithLifecycle()
+    val ocrDialog by viewModel.ocrDialog.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var menuOpen by remember { mutableStateOf(false) }

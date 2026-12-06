@@ -15,9 +15,11 @@ class DriveSyncScheduler(private val context: Context) {
     fun enqueueDocumentUpload(
         documentId: String,
         wifiOnly: Boolean,
+        requireBatteryNotLow: Boolean = true,
     ) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(requireBatteryNotLow)
             .build()
 
         val request = OneTimeWorkRequestBuilder<DriveUploadWorker>()
@@ -34,9 +36,13 @@ class DriveSyncScheduler(private val context: Context) {
         )
     }
 
-    fun enqueueAllPending(documentIds: List<String>, wifiOnly: Boolean) {
+    fun enqueueAllPending(
+        documentIds: List<String>,
+        wifiOnly: Boolean,
+        requireBatteryNotLow: Boolean = true,
+    ) {
         documentIds.forEach { docId ->
-            enqueueDocumentUpload(docId, wifiOnly)
+            enqueueDocumentUpload(docId, wifiOnly, requireBatteryNotLow)
         }
     }
 }

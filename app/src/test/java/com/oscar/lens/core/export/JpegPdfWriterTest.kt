@@ -56,4 +56,37 @@ class JpegPdfWriterTest {
 
         assertThat(compressedOut.size()).isLessThan(normalOut.size() / 2)
     }
+
+    @Test
+    fun `writePdfStreaming produces byte-identical output and invokes provider once per page`() {
+        val fakeJpeg1 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0xFF.toByte(), 0xD9.toByte())
+        val fakeJpeg2 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x03, 0x04, 0x05, 0xFF.toByte(), 0xD9.toByte())
+        val pages = listOf(
+            PdfImagePage(
+                jpegBytes = fakeJpeg1,
+                pixelWidth = 1000,
+                pixelHeight = 1400,
+                ocrLines = listOf(OcrLine("Primera página", 0.1f, 0.1f, 0.5f, 0.15f)),
+            ),
+            PdfImagePage(
+                jpegBytes = fakeJpeg2,
+                pixelWidth = 1200,
+                pixelHeight = 1600,
+                ocrLines = listOf(OcrLine("Segunda página", 0.2f, 0.3f, 0.7f, 0.35f)),
+            ),
+        )
+
+        val expectedOut = ByteArrayOutputStream()
+        JpegPdfWriter.writePdf(pages, expectedOut)
+
+        val visitedIndices = mutableListOf<Int>()
+        val streamingOut = ByteArrayOutputStream()
+        JpegPdfWriter.writePdfStreaming(pages.size, streamingOut) { index ->
+            visitedIndices += index
+            pages[index]
+        }
+
+        assertThat(visitedIndices).containsExactly(0, 1).inOrder()
+        assertThat(streamingOut.toByteArray()).isEqualTo(expectedOut.toByteArray())
+    }
 }

@@ -289,7 +289,11 @@ class DocumentDetailViewModel(
                 return@launch
             }
             repository.updateDriveSyncStatus(documentId, DriveSyncStatus.PENDING)
-            syncScheduler.enqueueDocumentUpload(documentId, wifiOnly = false)
+            syncScheduler.enqueueDocumentUpload(
+                documentId = documentId,
+                wifiOnly = false,
+                requireBatteryNotLow = false,
+            )
             _statusMessage.value = "Subiendo PDF a tu carpeta Lens/ en Google Drive…"
         }
     }

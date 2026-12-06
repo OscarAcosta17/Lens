@@ -21,7 +21,15 @@ object JpegPdfWriter {
     private const val PAGE_WIDTH_PT = 595.28f
 
     fun writePdf(pages: List<PdfImagePage>, output: OutputStream) {
-        require(pages.isNotEmpty()) { "Se requiere al menos una página para generar el PDF" }
+        writePdfStreaming(pages.size, output) { idx -> pages[idx] }
+    }
+
+    fun writePdfStreaming(
+        pageCount: Int,
+        output: OutputStream,
+        pageProvider: (index: Int) -> PdfImagePage,
+    ) {
+        require(pageCount > 0) { "Se requiere al menos una página para generar el PDF" }
 
         val counter = CountingStream(output)
         val offsets = mutableListOf<Long>()
@@ -36,7 +44,7 @@ object JpegPdfWriter {
 
         val fontObjId = 3
         val firstPageObjStart = 4
-        val pageObjIds = pages.indices.map { idx -> firstPageObjStart + idx * 3 + 2 }
+        val pageObjIds = (0 until pageCount).map { idx -> firstPageObjStart + idx * 3 + 2 }
 
         // 1: Catalog
         offsets += counter.bytesWritten
@@ -45,14 +53,15 @@ object JpegPdfWriter {
         // 2: Pages root
         offsets += counter.bytesWritten
         val kidsRef = pageObjIds.joinToString(" ") { "$it 0 R" }
-        writeAscii("2 0 obj\n<< /Type /Pages /Kids [$kidsRef] /Count ${pages.size} >>\nendobj\n")
+        writeAscii("2 0 obj\n<< /Type /Pages /Kids [$kidsRef] /Count $pageCount >>\nendobj\n")
 
         // 3: Standard Helvetica Font with WinAnsiEncoding
         offsets += counter.bytesWritten
         writeAscii("$fontObjId 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
 
-        // Per page: Image XObject, Content Stream, Page Dictionary
-        pages.forEachIndexed { idx, page ->
+        // Per page: Image XObject, Content Stream, Page Dictionary (streamed one page at a time)
+        for (idx in 0 until pageCount) {
+            val page = pageProvider(idx)
             val imgObjId = firstPageObjStart + idx * 3
             val contentObjId = imgObjId + 1
             val pageObjId = imgObjId + 2

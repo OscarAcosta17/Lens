@@ -23,7 +23,16 @@ class OpenCvDocumentDetector : DocumentDetector {
     private data class CandidateQuad(
         val quad: QuadPoints,
         val score: Double,
+        val rectangularity: Double,
+        val areaRatio: Float,
     )
+
+    private fun isStrongMatch(candidate: CandidateQuad?): Boolean {
+        return candidate != null &&
+            candidate.rectangularity >= 0.92 &&
+            candidate.areaRatio >= 0.35f &&
+            candidate.score >= 0.35
+    }
 
     override fun detect(bitmap: Bitmap): QuadPoints? {
         if (!OpenCvInitializer.ensureInitialized()) return null
@@ -85,6 +94,7 @@ class OpenCvDocumentDetector : DocumentDetector {
             val edgesGrayClosed = pool.newMat()
             Imgproc.morphologyEx(edgesGrayDilated, edgesGrayClosed, Imgproc.MORPH_CLOSE, morphKernel7)
             consider(findBestQuadInBinaryMap(edgesGrayClosed, pool))
+            if (isStrongMatch(best)) return best!!.quad
 
             // Strategy 2: Combined multi-channel BGR Canny (white paper over wood/colored desks)
             val bgrChannels = ArrayList<Mat>(3)
@@ -105,6 +115,7 @@ class OpenCvDocumentDetector : DocumentDetector {
             val combinedClosed = pool.newMat()
             Imgproc.morphologyEx(combinedEdges, combinedClosed, Imgproc.MORPH_CLOSE, morphKernel7)
             consider(findBestQuadInBinaryMap(combinedClosed, pool))
+            if (isStrongMatch(best)) return best!!.quad
 
             // Strategy 3: Otsu bright-paper segmentation
             val otsuMask = pool.newMat()
@@ -114,6 +125,7 @@ class OpenCvDocumentDetector : DocumentDetector {
             val otsuClean = pool.newMat()
             Imgproc.morphologyEx(otsuClosed, otsuClean, Imgproc.MORPH_OPEN, morphKernel5)
             consider(findBestQuadInBinaryMap(otsuClean, pool))
+            if (isStrongMatch(best)) return best!!.quad
 
             // Strategy 4: Adaptive threshold for uneven lighting / shadowed edges
             val adaptiveMask = pool.newMat()
@@ -266,6 +278,11 @@ class OpenCvDocumentDetector : DocumentDetector {
         if (rectangularity < 0.70) return null
 
         val score = (quadPixelArea / frameArea) * rectangularity
-        return CandidateQuad(quad = ordered, score = score)
+        return CandidateQuad(
+            quad = ordered,
+            score = score,
+            rectangularity = rectangularity,
+            areaRatio = areaRatio,
+        )
     }
 }

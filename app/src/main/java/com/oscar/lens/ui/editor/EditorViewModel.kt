@@ -83,8 +83,14 @@ class EditorViewModel(
     val folders: StateFlow<List<Folder>> = repository.observeFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private data class PreviewRenderKey(
+        val pageId: String,
+        val recipe: EditRecipe,
+    )
+
     private var previewJob: Job? = null
     private var loadJob: Job? = null
+    private var lastRenderedKey: PreviewRenderKey? = null
 
     init {
         loadInitialData()
@@ -138,7 +144,8 @@ class EditorViewModel(
     fun selectPage(index: Int) {
         val size = _uiState.value.pages.size
         if (index !in 0 until size || index == _uiState.value.currentIndex) return
-        _uiState.update { it.copy(currentIndex = index) }
+        lastRenderedKey = null
+        _uiState.update { it.copy(currentIndex = index, previewBitmap = null) }
         loadCurrentPageImages()
     }
 
@@ -322,12 +329,18 @@ class EditorViewModel(
             _uiState.update { state ->
                 state.copy(originalBitmap = orig)
             }
-            schedulePreviewRender(debounceMs = 0L)
+            if (_uiState.value.activeTab == EditorTab.FILTERS) {
+                schedulePreviewRender(debounceMs = 0L)
+            }
         }
     }
 
     private fun schedulePreviewRender(debounceMs: Long) {
         val page = _uiState.value.currentPage ?: return
+        val renderKey = PreviewRenderKey(page.id, page.recipe)
+        if (lastRenderedKey == renderKey && _uiState.value.previewBitmap != null) {
+            return
+        }
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
             if (debounceMs > 0L) delay(debounceMs)
@@ -341,6 +354,9 @@ class EditorViewModel(
                     )
                 }.getOrNull()
             }
+            if (rendered != null) {
+                lastRenderedKey = renderKey
+            }
             _uiState.update { state ->
                 state.copy(
                     previewBitmap = rendered ?: state.previewBitmap,
@@ -348,6 +364,13 @@ class EditorViewModel(
                 )
             }
         }
+    }
+
+    override fun onCleared() {
+        loadJob?.cancel()
+        previewJob?.cancel()
+        _uiState.update { it.copy(originalBitmap = null, previewBitmap = null) }
+        super.onCleared()
     }
 
     private fun buildDefaultTitle(mode: CaptureMode): String {

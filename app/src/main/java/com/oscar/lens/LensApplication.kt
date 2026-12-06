@@ -1,7 +1,6 @@
 package com.oscar.lens
 
 import android.app.Application
-import com.oscar.lens.core.vision.OpenCvInitializer
 import com.oscar.lens.di.LensAppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +16,6 @@ class LensApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        OpenCvInitializer.ensureInitialized()
         container = LensAppContainer(this)
         appScope.launch {
             runCatching {

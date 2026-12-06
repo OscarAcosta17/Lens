@@ -23,12 +23,14 @@ import com.oscar.lens.domain.model.Folder
 import com.oscar.lens.domain.model.QuadPoints
 import com.oscar.lens.domain.model.StagedCapture
 import com.oscar.lens.ui.ScanBatchStore
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,7 +57,12 @@ class LibraryViewModel(
     private val batchStore: ScanBatchStore,
     private val preferences: LensPreferences? = null,
     private val exporter: DocumentExporter? = null,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+
+    companion object {
+        private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    }
 
     private val searchQuery = MutableStateFlow("")
     private val selectedFolderId = MutableStateFlow<String?>(null)
@@ -67,8 +74,14 @@ class LibraryViewModel(
         if (preferences != null) {
             viewModelScope.launch {
                 val userSettings = runCatching { preferences.settings.first() }.getOrNull()
-                if (userSettings?.checkUpdatesOnLaunch == true) {
+                val now = System.currentTimeMillis()
+                if (userSettings?.checkUpdatesOnLaunch == true &&
+                    now - userSettings.lastUpdateCheckMillis >= UPDATE_CHECK_INTERVAL_MS
+                ) {
                     val result = GitHubUpdater.checkForUpdate()
+                    if (result is UpdateCheckResult.UpToDate || result is UpdateCheckResult.UpdateAvailable) {
+                        runCatching { preferences.setLastUpdateCheckMillis(now) }
+                    }
                     if (result is UpdateCheckResult.UpdateAvailable) {
                         availableUpdateTag.value = result.release.tagName
                     }
@@ -114,11 +127,12 @@ class LibraryViewModel(
             availableUpdateTag = params.updateTag,
             selectedDocumentIds = params.selected.intersect(visibleIds),
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = LibraryUiState(),
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LibraryUiState(),
+        )
 
     val trashedDocuments: StateFlow<List<DocumentSummary>> = repository.observeTrashedDocuments()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

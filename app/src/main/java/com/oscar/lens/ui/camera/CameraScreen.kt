@@ -24,6 +24,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -82,12 +83,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +113,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 private enum class FocusRingState {
@@ -169,11 +172,16 @@ private fun CameraCaptureContent(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val uiState by viewModel.uiState.collectAsState()
-    val batch by viewModel.batch.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val batch by viewModel.batch.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val isActive = remember { AtomicBoolean(true) }
+    val autoDetectEnabled by rememberUpdatedState(uiState.autoDetectEnabled)
+    val isCapturing by rememberUpdatedState(uiState.isCapturing)
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var imageAnalysisUseCase by remember { mutableStateOf<ImageAnalysis?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
@@ -289,6 +297,9 @@ private fun CameraCaptureContent(
 
     DisposableEffect(Unit) {
         onDispose {
+            isActive.set(false)
+            imageAnalysisUseCase?.clearAnalyzer()
+            runCatching { cameraProvider?.unbindAll() }
             analysisExecutor.shutdown()
         }
     }
@@ -329,9 +340,21 @@ private fun CameraCaptureContent(
                         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                         .build()
 
+                    val analysisResolutionSelector = ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                android.util.Size(640, 480),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            ),
+                        )
+                        .build()
+
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                     cameraProviderFuture.addListener({
+                        if (!isActive.get()) return@addListener
                         val provider = cameraProviderFuture.get()
+                        cameraProvider = provider
                         val preview = Preview.Builder()
                             .setResolutionSelector(docResolutionSelector)
                             .build()
@@ -345,24 +368,31 @@ private fun CameraCaptureContent(
 
                         var lastAnalysisMs = 0L
                         val analysis = ImageAnalysis.Builder()
-                            .setResolutionSelector(docResolutionSelector)
+                            .setResolutionSelector(analysisResolutionSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build()
                             .also { imageAnalysis ->
+                                imageAnalysisUseCase = imageAnalysis
                                 imageAnalysis.setAnalyzer(analysisExecutor) { proxy ->
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastAnalysisMs >= 160L) {
-                                        lastAnalysisMs = now
-                                        val bmp = proxy.toRotatedDownscaledBitmap(maxEdge = 512)
-                                        if (bmp != null) {
-                                            try {
-                                                viewModel.onLiveFrameAnalyzed(bmp)
-                                            } finally {
-                                                if (!bmp.isRecycled) bmp.recycle()
+                                    try {
+                                        if (!isActive.get() || !autoDetectEnabled || isCapturing) {
+                                            return@setAnalyzer
+                                        }
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastAnalysisMs >= 180L) {
+                                            lastAnalysisMs = now
+                                            val bmp = proxy.toRotatedDownscaledBitmap(maxEdge = 512)
+                                            if (bmp != null) {
+                                                try {
+                                                    viewModel.onLiveFrameAnalyzed(bmp)
+                                                } finally {
+                                                    if (!bmp.isRecycled) bmp.recycle()
+                                                }
                                             }
                                         }
+                                    } finally {
+                                        proxy.close()
                                     }
-                                    proxy.close()
                                 }
                             }
 
