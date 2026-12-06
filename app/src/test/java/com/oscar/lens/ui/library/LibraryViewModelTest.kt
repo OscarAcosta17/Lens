@@ -5,6 +5,8 @@ import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.DocumentDetail
 import com.oscar.lens.domain.model.DriveSyncStatus
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.LibrarySortOrder
+import com.oscar.lens.domain.model.LibraryViewMode
 import com.oscar.lens.domain.model.PageOcrData
 import com.oscar.lens.domain.model.ScanPage
 import com.oscar.lens.domain.model.EditRecipe
@@ -182,6 +184,93 @@ class LibraryViewModelTest {
 
         viewModel.setSearchQuery("inexistente")
         assertThat(viewModel.uiState.value.documents).isEmpty()
+        job.cancel()
+    }
+
+    @Test
+    fun `sorting orders and view modes update library uiState`() = runTest {
+        val pageStub = ScanPage(
+            id = "px",
+            documentId = "d3",
+            pageIndex = 0,
+            originalPath = "/o.jpg",
+            renderedPath = "/r.jpg",
+            thumbnailPath = "/t.jpg",
+            recipe = EditRecipe(),
+            updatedAt = 300L,
+        )
+        repository.seedDocuments(
+            listOf(
+                DocumentDetail(
+                    id = "d1",
+                    title = "Apuntes Física",
+                    folderId = "f1",
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = emptyList(),
+                    tags = listOf(Tag("t1", "parcial")),
+                    createdAt = 100L,
+                    updatedAt = 200L,
+                    deletedAt = null,
+                ),
+                DocumentDetail(
+                    id = "d2",
+                    title = "Boleta Internet",
+                    folderId = null,
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = emptyList(),
+                    tags = listOf(Tag("t2", "hogar")),
+                    createdAt = 150L,
+                    updatedAt = 250L,
+                    deletedAt = null,
+                ),
+                DocumentDetail(
+                    id = "d3",
+                    title = "Contrato Zeta",
+                    folderId = null,
+                    captureMode = CaptureMode.DOCUMENT,
+                    driveSyncStatus = DriveSyncStatus.LOCAL_ONLY,
+                    driveFileId = null,
+                    pages = listOf(pageStub, pageStub.copy(id = "py", pageIndex = 1)),
+                    tags = emptyList(),
+                    createdAt = 50L,
+                    updatedAt = 300L,
+                    deletedAt = null,
+                ),
+            ),
+        )
+
+        val job = launch(testDispatcher) { viewModel.uiState.collect() }
+
+        // Default: UPDATED_DESC -> d3 (300), d2 (250), d1 (200)
+        assertThat(viewModel.uiState.value.documents.map { it.id })
+            .containsExactly("d3", "d2", "d1").inOrder()
+
+        viewModel.setSortOrder(LibrarySortOrder.UPDATED_ASC)
+        assertThat(viewModel.uiState.value.documents.map { it.id })
+            .containsExactly("d1", "d2", "d3").inOrder()
+
+        viewModel.setSortOrder(LibrarySortOrder.TITLE_ASC)
+        assertThat(viewModel.uiState.value.documents.map { it.id })
+            .containsExactly("d1", "d2", "d3").inOrder()
+
+        viewModel.setSortOrder(LibrarySortOrder.TITLE_DESC)
+        assertThat(viewModel.uiState.value.documents.map { it.id })
+            .containsExactly("d3", "d2", "d1").inOrder()
+
+        viewModel.setSortOrder(LibrarySortOrder.PAGES_DESC)
+        assertThat(viewModel.uiState.value.documents.first().id).isEqualTo("d3")
+
+        viewModel.setSortOrder(LibrarySortOrder.CREATED_DESC)
+        assertThat(viewModel.uiState.value.documents.map { it.id })
+            .containsExactly("d2", "d1", "d3").inOrder()
+
+        viewModel.setViewMode(LibraryViewMode.COMPACT_LIST)
+        assertThat(viewModel.uiState.value.viewMode).isEqualTo(LibraryViewMode.COMPACT_LIST)
+
         job.cancel()
     }
 }

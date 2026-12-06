@@ -76,6 +76,7 @@ fun LensNavHost(
                         batchStore = container.batchStore,
                         preferences = container.preferences,
                         exporter = container.documentExporter,
+                        uiConfigRepository = container.uiConfigRepository,
                     )
                 },
             )
@@ -115,6 +116,7 @@ fun LensNavHost(
                         preferences = container.preferences,
                         repository = container.documentRepository,
                         syncScheduler = container.driveSyncScheduler,
+                        uiConfigRepository = container.uiConfigRepository,
                     )
                 },
             )

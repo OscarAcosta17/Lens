@@ -8,6 +8,7 @@ import com.oscar.lens.core.sync.DriveSyncScheduler
 import com.oscar.lens.core.vision.DocumentDetector
 import com.oscar.lens.core.vision.ImageFilterEngine
 import com.oscar.lens.core.vision.OpenCvDocumentDetector
+import com.oscar.lens.data.config.UiConfigRepository
 import com.oscar.lens.data.local.db.LensDatabase
 import com.oscar.lens.data.local.storage.ScanFileStorage
 import com.oscar.lens.data.preferences.LensPreferences
@@ -26,6 +27,7 @@ class LensAppContainer(context: Context) {
     val ocrEngine: OcrEngine by lazy { MlKitOcrEngine() }
     val batchStore: ScanBatchStore by lazy { ScanBatchStore() }
     val preferences: LensPreferences by lazy { LensPreferences(appContext) }
+    val uiConfigRepository: UiConfigRepository by lazy { UiConfigRepository(preferences) }
     val documentExporter: DocumentExporter by lazy { DocumentExporter(appContext) }
     val driveSyncScheduler: DriveSyncScheduler by lazy { DriveSyncScheduler(appContext) }
 

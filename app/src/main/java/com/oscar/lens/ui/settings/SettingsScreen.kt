@@ -1,36 +1,51 @@
 package com.oscar.lens.ui.settings
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +55,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -51,15 +67,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.oscar.lens.domain.model.ThemeModeOption
+import com.oscar.lens.ui.theme.parseConfigColor
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +93,10 @@ fun SettingsScreen(
     val activity = remember(context) { context.findActivity() }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val extras by viewModel.extras.collectAsStateWithLifecycle()
+    val uiConfig by viewModel.uiConfig.collectAsStateWithLifecycle()
+    val hasLocalUiOverride by viewModel.hasLocalUiOverride.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -121,6 +146,255 @@ fun SettingsScreen(
                         checked = settings.flagSecureEnabled,
                         onCheckedChange = viewModel::setFlagSecure,
                     )
+                }
+            }
+
+            item {
+                SectionHeader("Apariencia y Diseño")
+                SettingsGroupCard {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        ToggleRow(
+                            icon = Icons.Outlined.Sync,
+                            title = "Diseño remoto automático (GitHub)",
+                            subtitle = "Aplica ajustes visuales de ui-config.json sin reinstalar",
+                            checked = settings.remoteUiSyncEnabled,
+                            onCheckedChange = viewModel::setRemoteUiSyncEnabled,
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                TintedIconBadge(icon = Icons.Outlined.Palette, active = hasLocalUiOverride)
+                            },
+                            headlineContent = { Text("Perfil visual activo") },
+                            supportingContent = {
+                                Text(
+                                    when {
+                                        hasLocalUiOverride -> "Personalizado localmente en este dispositivo"
+                                        !settings.cachedRemoteUiJson.isNullOrBlank() -> "Sincronizado con ui-config.json"
+                                        else -> "Diseño integrado por defecto"
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                if (extras.isSyncingUiConfig) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    OutlinedButton(onClick = viewModel::syncRemoteUiNow) {
+                                        Text("Sincronizar")
+                                    }
+                                }
+                            },
+                        )
+
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Tema",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ThemeModeOption.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = uiConfig.theme.themeMode == option,
+                                        onClick = {
+                                            viewModel.updateLocalUiConfig { cfg ->
+                                                cfg.copy(theme = cfg.theme.copy(themeMode = option))
+                                            }
+                                        },
+                                        label = { Text(option.displayName) },
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        ToggleRow(
+                            icon = Icons.Outlined.Palette,
+                            title = "Colores dinámicos (Material You)",
+                            subtitle = "Usa la paleta del sistema o elige un color de acento abajo",
+                            checked = uiConfig.theme.useDynamicColor,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateLocalUiConfig { cfg ->
+                                    cfg.copy(theme = cfg.theme.copy(useDynamicColor = enabled))
+                                }
+                            },
+                        )
+
+                        if (!uiConfig.theme.useDynamicColor) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val paletteSwatches = listOf(
+                                    "#0D9488" to "#2DD4BF",
+                                    "#4F46E5" to "#818CF8",
+                                    "#2563EB" to "#60A5FA",
+                                    "#059669" to "#34D399",
+                                    "#E11D48" to "#FB7185",
+                                    "#D97706" to "#FBBF24",
+                                    "#334155" to "#94A3B8",
+                                )
+                                paletteSwatches.forEach { (lightHex, darkHex) ->
+                                    val selected = uiConfig.theme.primaryHex.equals(lightHex, ignoreCase = true)
+                                    val swatchColor = parseConfigColor(lightHex, MaterialTheme.colorScheme.primary)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                shape = CircleShape,
+                                            )
+                                            .clickable {
+                                                viewModel.updateLocalUiConfig { cfg ->
+                                                    cfg.copy(
+                                                        theme = cfg.theme.copy(
+                                                            primaryHex = lightHex,
+                                                            primaryDarkHex = darkHex,
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Altura barra de búsqueda", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${uiConfig.library.searchBarHeightDp} dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = uiConfig.library.searchBarHeightDp.toFloat(),
+                                onValueChange = { raw ->
+                                    val dp = raw.roundToInt().coerceIn(38, 56)
+                                    viewModel.updateLocalUiConfig { cfg ->
+                                        cfg.copy(
+                                            library = cfg.library.copy(
+                                                searchBarHeightDp = dp,
+                                                searchBarCornerRadiusDp = (dp / 2).coerceIn(8, 28),
+                                            ),
+                                        )
+                                    }
+                                },
+                                valueRange = 38f..56f,
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Redondeo de tarjetas", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${uiConfig.library.cardCornerRadiusDp} dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = uiConfig.library.cardCornerRadiusDp.toFloat(),
+                                onValueChange = { raw ->
+                                    val dp = raw.roundToInt().coerceIn(6, 26)
+                                    viewModel.updateLocalUiConfig { cfg ->
+                                        cfg.copy(library = cfg.library.copy(cardCornerRadiusDp = dp))
+                                    }
+                                },
+                                valueRange = 6f..26f,
+                            )
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        ToggleRow(
+                            icon = Icons.Outlined.Animation,
+                            title = "Animaciones fluidas",
+                            subtitle = "Transiciones suaves al cambiar vista o seleccionar",
+                            checked = uiConfig.animations.enabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateLocalUiConfig { cfg ->
+                                    cfg.copy(animations = cfg.animations.copy(enabled = enabled))
+                                }
+                            },
+                        )
+
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        ) {
+                            TextButton(
+                                onClick = viewModel::resetLocalUiOverride,
+                                enabled = hasLocalUiOverride,
+                            ) {
+                                Text("Restablecer")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val json = viewModel.exportUiConfigJson()
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Lens UI Config", json))
+                                    uiScope.launch {
+                                        snackbarHostState.showSnackbar("JSON copiado (pégalo en ui-config.json)")
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Copiar JSON")
+                            }
+                        }
+                    }
                 }
             }
 

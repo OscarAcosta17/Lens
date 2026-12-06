@@ -13,14 +13,20 @@ import com.oscar.lens.core.updater.UpdateCheckResult
 import com.oscar.lens.core.vision.BitmapDecoder
 import com.oscar.lens.core.vision.DocumentDetector
 import com.oscar.lens.core.vision.ImageFilterEngine
+import com.oscar.lens.data.config.UiConfigRepository
 import com.oscar.lens.data.local.storage.StagingStorage
 import com.oscar.lens.data.preferences.LensPreferences
+import com.oscar.lens.data.preferences.UserSettings
 import com.oscar.lens.data.repository.DocumentRepository
+import com.oscar.lens.domain.model.AnnouncementBannerConfig
 import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.DocumentSummary
 import com.oscar.lens.domain.model.EditRecipe
 import com.oscar.lens.domain.model.Folder
+import com.oscar.lens.domain.model.LibrarySortOrder
+import com.oscar.lens.domain.model.LibraryViewMode
 import com.oscar.lens.domain.model.QuadPoints
+import com.oscar.lens.domain.model.RemoteUiConfig
 import com.oscar.lens.domain.model.StagedCapture
 import com.oscar.lens.ui.ScanBatchStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,11 +36,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 data class LibraryUiState(
@@ -46,6 +54,9 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val availableUpdateTag: String? = null,
     val selectedDocumentIds: Set<String> = emptySet(),
+    val viewMode: LibraryViewMode = LibraryViewMode.GRID_2,
+    val sortOrder: LibrarySortOrder = LibrarySortOrder.UPDATED_DESC,
+    val announcement: AnnouncementBannerConfig? = null,
 ) {
     val isSelectionMode: Boolean get() = selectedDocumentIds.isNotEmpty()
 }
@@ -58,6 +69,7 @@ class LibraryViewModel(
     private val preferences: LensPreferences? = null,
     private val exporter: DocumentExporter? = null,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val uiConfigRepository: UiConfigRepository? = null,
 ) : ViewModel() {
 
     companion object {
@@ -69,6 +81,9 @@ class LibraryViewModel(
     private val isImporting = MutableStateFlow(false)
     private val availableUpdateTag = MutableStateFlow<String?>(null)
     private val selectedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val localViewModeOverride = MutableStateFlow<LibraryViewMode?>(null)
+    private val localSortOrderOverride = MutableStateFlow<LibrarySortOrder?>(null)
+    private val localDismissedAnnouncementId = MutableStateFlow<String?>(null)
 
     init {
         if (preferences != null) {
@@ -105,27 +120,75 @@ class LibraryViewModel(
         ) { query, folderId, importing, updateTag, selected ->
             FilterParams(query, folderId, importing, updateTag, selected)
         },
-    ) { (docs, folders, trashed), params ->
-        val q = params.query.trim().lowercase()
+        combine(
+            preferences?.settings ?: flowOf(UserSettings()),
+            uiConfigRepository?.effectiveConfig ?: flowOf(RemoteUiConfig()),
+            localViewModeOverride,
+            localSortOrderOverride,
+            localDismissedAnnouncementId,
+        ) { userSettings, uiConfig, viewOverride, sortOverride, dismissedLocal ->
+            DisplayPrefs(
+                userSettings = userSettings,
+                uiConfig = uiConfig,
+                viewOverride = viewOverride,
+                sortOverride = sortOverride,
+                dismissedLocal = dismissedLocal,
+            )
+        },
+    ) { (docs, folders, trashed), params, display ->
+        val effectiveViewMode = display.viewOverride
+            ?: LibraryViewMode.fromKey(display.userSettings.userLibraryViewMode)
+            ?: display.uiConfig.library.defaultViewMode
+        val effectiveSortOrder = display.sortOverride
+            ?: LibrarySortOrder.fromKey(display.userSettings.userLibrarySortOrder)
+            ?: display.uiConfig.library.defaultSortOrder
+
+        val dismissedId = display.dismissedLocal ?: display.userSettings.dismissedAnnouncementId
+        val activeAnnouncement = display.uiConfig.announcement?.takeIf { ann ->
+            ann.enabled && ann.message.isNotBlank() && ann.id != dismissedId
+        }
+
+        val q = params.query.trim().lowercase(Locale.getDefault())
         val filtered = docs.filter { doc ->
             val matchesFolder = params.folderId == null || doc.folderId == params.folderId
             val matchesQuery = q.isEmpty() ||
-                doc.title.lowercase().contains(q) ||
-                doc.tags.any { it.name.lowercase().contains(q) } ||
-                doc.ocrSearchableText.lowercase().contains(q)
+                doc.title.lowercase(Locale.getDefault()).contains(q) ||
+                doc.tags.any { it.name.lowercase(Locale.getDefault()).contains(q) } ||
+                doc.ocrSearchableText.lowercase(Locale.getDefault()).contains(q)
             matchesFolder && matchesQuery
         }
-        val visibleIds = filtered.mapTo(HashSet()) { it.id }
+
+        val sorted = when (effectiveSortOrder) {
+            LibrarySortOrder.UPDATED_DESC -> filtered.sortedByDescending { it.updatedAt }
+            LibrarySortOrder.UPDATED_ASC -> filtered.sortedBy { it.updatedAt }
+            LibrarySortOrder.TITLE_ASC -> filtered.sortedWith(
+                compareBy<DocumentSummary> { it.title.lowercase(Locale.getDefault()) }
+                    .thenByDescending { it.updatedAt },
+            )
+            LibrarySortOrder.TITLE_DESC -> filtered.sortedWith(
+                compareByDescending<DocumentSummary> { it.title.lowercase(Locale.getDefault()) }
+                    .thenByDescending { it.updatedAt },
+            )
+            LibrarySortOrder.PAGES_DESC -> filtered.sortedWith(
+                compareByDescending<DocumentSummary> { it.pageCount }
+                    .thenByDescending { it.updatedAt },
+            )
+            LibrarySortOrder.CREATED_DESC -> filtered.sortedByDescending { it.createdAt }
+        }
+        val visibleIds = sorted.mapTo(HashSet()) { it.id }
 
         LibraryUiState(
             searchQuery = params.query,
             selectedFolderId = params.folderId,
-            documents = filtered,
+            documents = sorted,
             folders = folders,
             trashedCount = trashed.size,
             isImporting = params.importing,
             availableUpdateTag = params.updateTag,
             selectedDocumentIds = params.selected.intersect(visibleIds),
+            viewMode = effectiveViewMode,
+            sortOrder = effectiveSortOrder,
+            announcement = activeAnnouncement,
         )
     }.flowOn(defaultDispatcher)
         .stateIn(
@@ -143,6 +206,33 @@ class LibraryViewModel(
 
     fun selectFolder(folderId: String?) {
         selectedFolderId.value = folderId
+    }
+
+    fun setViewMode(mode: LibraryViewMode) {
+        localViewModeOverride.value = mode
+        if (preferences != null) {
+            viewModelScope.launch {
+                preferences.setUserLibraryViewMode(mode.key)
+            }
+        }
+    }
+
+    fun setSortOrder(order: LibrarySortOrder) {
+        localSortOrderOverride.value = order
+        if (preferences != null) {
+            viewModelScope.launch {
+                preferences.setUserLibrarySortOrder(order.key)
+            }
+        }
+    }
+
+    fun dismissAnnouncement(id: String) {
+        localDismissedAnnouncementId.value = id
+        if (preferences != null) {
+            viewModelScope.launch {
+                preferences.setDismissedAnnouncementId(id)
+            }
+        }
     }
 
     fun startSelection(documentId: String) {
@@ -319,5 +409,13 @@ class LibraryViewModel(
         val importing: Boolean,
         val updateTag: String?,
         val selected: Set<String>,
+    )
+
+    private data class DisplayPrefs(
+        val userSettings: UserSettings,
+        val uiConfig: RemoteUiConfig,
+        val viewOverride: LibraryViewMode?,
+        val sortOverride: LibrarySortOrder?,
+        val dismissedLocal: String?,
     )
 }

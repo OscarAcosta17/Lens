@@ -4,8 +4,10 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.oscar.lens.ui.navigation.LensNavHost
@@ -28,6 +30,9 @@ class MainActivity : FragmentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    app.container.uiConfigRepository.syncIfStale()
+                }
                 app.container.preferences.settings
                     .map { it.flagSecureEnabled }
                     .distinctUntilChanged()
@@ -45,7 +50,8 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            LensTheme {
+            val uiConfig by app.container.uiConfigRepository.effectiveConfig.collectAsStateWithLifecycle()
+            LensTheme(uiConfig = uiConfig) {
                 LensNavHost(
                     container = app.container,
                     openCameraOnStart = openCamera,

@@ -43,6 +43,8 @@ import com.oscar.lens.core.vision.QuadGeometry
 import com.oscar.lens.domain.model.NormalizedPoint
 import com.oscar.lens.domain.model.QuadPoints
 import com.oscar.lens.ui.theme.LensColors
+import com.oscar.lens.ui.theme.LocalLensUiConfig
+import com.oscar.lens.ui.theme.parseConfigColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.atan2
@@ -90,6 +92,10 @@ fun CropOverlayWithLoupe(
     val currentQuad by rememberUpdatedState(quad)
     val currentDisplayQuad by rememberUpdatedState(displayQuad)
     val currentRotation by rememberUpdatedState(appliedRotation)
+    val cameraUi = LocalLensUiConfig.current.camera
+    val handleColor = remember(cameraUi.cropHandleHex) {
+        parseConfigColor(cameraUi.cropHandleHex, LensColors.CropHandle)
+    }
     var activeTarget by remember { mutableStateOf<CropDragTarget?>(null) }
 
     BoxWithConstraints(
@@ -238,8 +244,8 @@ fun CropOverlayWithLoupe(
                     lineTo(bl.x, bl.y)
                     close()
                 }
-                drawPath(path, color = LensColors.CropHandle.copy(alpha = 0.16f))
-                drawPath(path, color = LensColors.CropHandle, style = Stroke(width = 2.5.dp.toPx()))
+                drawPath(path, color = handleColor.copy(alpha = 0.16f))
+                drawPath(path, color = handleColor, style = Stroke(width = 2.5.dp.toPx()))
 
                 val minEdgeLengthPx = 32.dp.toPx()
                 val edgeSpecs = listOf(
@@ -270,7 +276,7 @@ fun CropOverlayWithLoupe(
                                 cornerRadius = radius,
                             )
                             drawRoundRect(
-                                color = LensColors.CropHandle,
+                                color = handleColor,
                                 topLeft = topLeft,
                                 size = barSize,
                                 cornerRadius = radius,
@@ -289,7 +295,7 @@ fun CropOverlayWithLoupe(
                 cornerSpecs.forEach { (cornerTarget, center) ->
                     val isActive = activeTarget == cornerTarget
                     drawCircle(
-                        color = LensColors.CropHandle,
+                        color = handleColor,
                         radius = if (isActive) 14.dp.toPx() else 12.dp.toPx(),
                         center = center,
                     )
@@ -329,7 +335,7 @@ fun CropOverlayWithLoupe(
                         .size(loupeSize)
                         .clip(CircleShape)
                         .background(Color.Black)
-                        .border(2.5.dp, LensColors.CropHandle, CircleShape),
+                        .border(2.5.dp, handleColor, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -358,9 +364,9 @@ fun CropOverlayWithLoupe(
                         drawLine(haloColor, Offset(c.x, c.y - arm), Offset(c.x, c.y + arm), strokeWidth = 3.dp.toPx())
                         drawCircle(haloColor, radius = 4.5.dp.toPx(), center = c)
 
-                        drawLine(LensColors.CropHandle, Offset(c.x - arm, c.y), Offset(c.x + arm, c.y), strokeWidth = 1.5.dp.toPx())
-                        drawLine(LensColors.CropHandle, Offset(c.x, c.y - arm), Offset(c.x, c.y + arm), strokeWidth = 1.5.dp.toPx())
-                        drawCircle(LensColors.CropHandle, radius = 3.dp.toPx(), center = c)
+                        drawLine(handleColor, Offset(c.x - arm, c.y), Offset(c.x + arm, c.y), strokeWidth = 1.5.dp.toPx())
+                        drawLine(handleColor, Offset(c.x, c.y - arm), Offset(c.x, c.y + arm), strokeWidth = 1.5.dp.toPx())
+                        drawCircle(handleColor, radius = 3.dp.toPx(), center = c)
                     }
                 }
             }

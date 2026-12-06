@@ -109,7 +109,9 @@ import com.oscar.lens.domain.model.CaptureMode
 import com.oscar.lens.domain.model.QuadPoints
 import com.oscar.lens.ui.permissions.CameraPermissionGate
 import com.oscar.lens.ui.theme.LensColors
+import com.oscar.lens.ui.theme.LocalLensUiConfig
 import kotlinx.coroutines.delay
+import com.oscar.lens.ui.theme.parseConfigColor
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -174,6 +176,16 @@ private fun CameraCaptureContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val batch by viewModel.batch.collectAsStateWithLifecycle()
+    val cameraUi = LocalLensUiConfig.current.camera
+    val quadStrokeColor = remember(cameraUi.quadStrokeHex) {
+        parseConfigColor(cameraUi.quadStrokeHex, LensColors.QuadLiveStroke)
+    }
+    val quadFillColor = remember(cameraUi.quadFillHex) {
+        parseConfigColor(cameraUi.quadFillHex, LensColors.QuadLiveFill)
+    }
+    val focusRingColor = remember(cameraUi.focusRingHex) {
+        parseConfigColor(cameraUi.focusRingHex, LensColors.FocusRing)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -464,6 +476,9 @@ private fun CameraCaptureContent(
             captureMode = uiState.captureMode,
             focusOffset = focusTapOffset,
             focusState = focusRingState,
+            quadStrokeColor = quadStrokeColor,
+            quadFillColor = quadFillColor,
+            focusRingColor = focusRingColor,
         )
 
         // Top bar
@@ -497,7 +512,7 @@ private fun CameraCaptureContent(
                         imageVector = icon,
                         contentDescription = "Flash: ${uiState.flashMode.label}",
                         tint = if (uiState.flashMode == FlashModeOption.TORCH) {
-                            LensColors.FocusRing
+                            focusRingColor
                         } else {
                             Color.White
                         },
@@ -516,7 +531,7 @@ private fun CameraCaptureContent(
                     Icon(
                         imageVector = Icons.Outlined.AutoAwesome,
                         contentDescription = "Detección automática de bordes",
-                        tint = if (uiState.autoDetectEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
+                        tint = if (uiState.autoDetectEnabled) quadStrokeColor else Color.White.copy(alpha = 0.55f),
                     )
                 }
 
@@ -528,7 +543,7 @@ private fun CameraCaptureContent(
                         } else {
                             "Autocaptura desactivada"
                         },
-                        tint = if (uiState.autoCaptureEnabled) LensColors.QuadLiveStroke else Color.White.copy(alpha = 0.55f),
+                        tint = if (uiState.autoCaptureEnabled) quadStrokeColor else Color.White.copy(alpha = 0.55f),
                     )
                 }
 
@@ -537,7 +552,7 @@ private fun CameraCaptureContent(
                         Icon(
                             imageVector = Icons.Outlined.WbSunny,
                             contentDescription = "Ajustar exposición",
-                            tint = if (showExposureControls) LensColors.FocusRing else Color.White,
+                            tint = if (showExposureControls) focusRingColor else Color.White,
                         )
                     }
                 }
@@ -566,7 +581,7 @@ private fun CameraCaptureContent(
                 ) {
                     Text(
                         text = "Mantén firme… autocaptura",
-                        color = LensColors.QuadLiveStroke,
+                        color = quadStrokeColor,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
@@ -680,7 +695,7 @@ private fun CameraCaptureContent(
                         CircularProgressIndicator(
                             progress = { uiState.autoCaptureProgress },
                             modifier = Modifier.fillMaxSize(),
-                            color = LensColors.QuadLiveStroke,
+                            color = quadStrokeColor,
                             strokeWidth = 3.dp,
                         )
                     }
@@ -801,6 +816,9 @@ private fun CameraOverlayCanvas(
     captureMode: CaptureMode,
     focusOffset: Offset?,
     focusState: FocusRingState,
+    quadStrokeColor: Color,
+    quadFillColor: Color,
+    focusRingColor: Color,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
@@ -839,7 +857,7 @@ private fun CameraOverlayCanvas(
                 style = Stroke(width = 1.5.dp.toPx()),
             )
             drawLine(
-                color = LensColors.QuadLiveStroke.copy(alpha = 0.8f),
+                color = quadStrokeColor.copy(alpha = 0.8f),
                 start = Offset(w / 2f, top),
                 end = Offset(w / 2f, top + spreadH),
                 strokeWidth = 2.dp.toPx(),
@@ -859,14 +877,14 @@ private fun CameraOverlayCanvas(
                 lineTo(bl.x, bl.y)
                 close()
             }
-            drawPath(path, color = LensColors.QuadLiveFill)
-            drawPath(path, color = LensColors.QuadLiveStroke, style = Stroke(width = 2.5.dp.toPx()))
+            drawPath(path, color = quadFillColor)
+            drawPath(path, color = quadStrokeColor, style = Stroke(width = 2.5.dp.toPx()))
         }
 
         if (focusOffset != null) {
             val ringColor = when (focusState) {
-                FocusRingState.FOCUSING -> LensColors.FocusRing
-                FocusRingState.SUCCESS -> LensColors.QuadLiveStroke
+                FocusRingState.FOCUSING -> focusRingColor
+                FocusRingState.SUCCESS -> quadStrokeColor
                 FocusRingState.FAILED -> Color(0xFFEF4444)
             }
             drawCircle(

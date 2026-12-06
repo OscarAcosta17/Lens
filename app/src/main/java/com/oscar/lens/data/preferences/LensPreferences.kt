@@ -23,6 +23,14 @@ data class UserSettings(
     val driveAccountEmail: String? = null,
     val checkUpdatesOnLaunch: Boolean = true,
     val lastUpdateCheckMillis: Long = 0L,
+    val remoteUiSyncEnabled: Boolean = true,
+    val cachedRemoteUiJson: String? = null,
+    val cachedRemoteUiEtag: String? = null,
+    val lastUiConfigSyncMillis: Long = 0L,
+    val localUiOverrideJson: String? = null,
+    val userLibraryViewMode: String? = null,
+    val userLibrarySortOrder: String? = null,
+    val dismissedAnnouncementId: String? = null,
 )
 
 class LensPreferences(private val context: Context) {
@@ -36,6 +44,14 @@ class LensPreferences(private val context: Context) {
         val DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
         val CHECK_UPDATES_ON_LAUNCH = booleanPreferencesKey("check_updates_on_launch")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val REMOTE_UI_SYNC_ENABLED = booleanPreferencesKey("remote_ui_sync_enabled")
+        val CACHED_REMOTE_UI_JSON = stringPreferencesKey("cached_remote_ui_json")
+        val CACHED_REMOTE_UI_ETAG = stringPreferencesKey("cached_remote_ui_etag")
+        val LAST_UI_CONFIG_SYNC_MS = longPreferencesKey("last_ui_config_sync_ms")
+        val LOCAL_UI_OVERRIDE_JSON = stringPreferencesKey("local_ui_override_json")
+        val USER_LIBRARY_VIEW_MODE = stringPreferencesKey("user_library_view_mode")
+        val USER_LIBRARY_SORT_ORDER = stringPreferencesKey("user_library_sort_order")
+        val DISMISSED_ANNOUNCEMENT_ID = stringPreferencesKey("dismissed_announcement_id")
         val LEGACY_GITHUB_TOKEN = stringPreferencesKey("github_token")
     }
 
@@ -49,6 +65,14 @@ class LensPreferences(private val context: Context) {
             driveAccountEmail = prefs[Keys.DRIVE_ACCOUNT_EMAIL],
             checkUpdatesOnLaunch = prefs[Keys.CHECK_UPDATES_ON_LAUNCH] ?: true,
             lastUpdateCheckMillis = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            remoteUiSyncEnabled = prefs[Keys.REMOTE_UI_SYNC_ENABLED] ?: true,
+            cachedRemoteUiJson = prefs[Keys.CACHED_REMOTE_UI_JSON],
+            cachedRemoteUiEtag = prefs[Keys.CACHED_REMOTE_UI_ETAG],
+            lastUiConfigSyncMillis = prefs[Keys.LAST_UI_CONFIG_SYNC_MS] ?: 0L,
+            localUiOverrideJson = prefs[Keys.LOCAL_UI_OVERRIDE_JSON],
+            userLibraryViewMode = prefs[Keys.USER_LIBRARY_VIEW_MODE],
+            userLibrarySortOrder = prefs[Keys.USER_LIBRARY_SORT_ORDER],
+            dismissedAnnouncementId = prefs[Keys.DISMISSED_ANNOUNCEMENT_ID],
         )
     }
 
@@ -108,6 +132,66 @@ class LensPreferences(private val context: Context) {
         val current = context.lensDataStore.data.first()
         if (current.contains(Keys.LEGACY_GITHUB_TOKEN)) {
             context.lensDataStore.edit { it.remove(Keys.LEGACY_GITHUB_TOKEN) }
+        }
+    }
+
+    suspend fun setRemoteUiSyncEnabled(enabled: Boolean) {
+        context.lensDataStore.edit { it[Keys.REMOTE_UI_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun saveCachedRemoteUi(rawJson: String, etag: String?, syncedAtMillis: Long) {
+        context.lensDataStore.edit {
+            it[Keys.CACHED_REMOTE_UI_JSON] = rawJson
+            if (etag.isNullOrBlank()) {
+                it.remove(Keys.CACHED_REMOTE_UI_ETAG)
+            } else {
+                it[Keys.CACHED_REMOTE_UI_ETAG] = etag
+            }
+            it[Keys.LAST_UI_CONFIG_SYNC_MS] = syncedAtMillis
+        }
+    }
+
+    suspend fun touchRemoteUiSyncMillis(syncedAtMillis: Long) {
+        context.lensDataStore.edit { it[Keys.LAST_UI_CONFIG_SYNC_MS] = syncedAtMillis }
+    }
+
+    suspend fun setLocalUiOverrideJson(rawJson: String?) {
+        context.lensDataStore.edit {
+            if (rawJson.isNullOrBlank()) {
+                it.remove(Keys.LOCAL_UI_OVERRIDE_JSON)
+            } else {
+                it[Keys.LOCAL_UI_OVERRIDE_JSON] = rawJson
+            }
+        }
+    }
+
+    suspend fun setUserLibraryViewMode(modeKey: String?) {
+        context.lensDataStore.edit {
+            if (modeKey.isNullOrBlank()) {
+                it.remove(Keys.USER_LIBRARY_VIEW_MODE)
+            } else {
+                it[Keys.USER_LIBRARY_VIEW_MODE] = modeKey
+            }
+        }
+    }
+
+    suspend fun setUserLibrarySortOrder(orderKey: String?) {
+        context.lensDataStore.edit {
+            if (orderKey.isNullOrBlank()) {
+                it.remove(Keys.USER_LIBRARY_SORT_ORDER)
+            } else {
+                it[Keys.USER_LIBRARY_SORT_ORDER] = orderKey
+            }
+        }
+    }
+
+    suspend fun setDismissedAnnouncementId(id: String?) {
+        context.lensDataStore.edit {
+            if (id.isNullOrBlank()) {
+                it.remove(Keys.DISMISSED_ANNOUNCEMENT_ID)
+            } else {
+                it[Keys.DISMISSED_ANNOUNCEMENT_ID] = id
+            }
         }
     }
 }

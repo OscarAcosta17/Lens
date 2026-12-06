@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "theme": {
+    "themeMode": "system",
+    "useDynamicColor": true,
+    "primaryHex": "#0D9488",
+    "primaryDarkHex": "#2DD4BF",
+    "secondaryHex": "#475569",
+    "lightBackgroundHex": "#F6F8FA",
+    "darkBackgroundHex": "#0B0F14"
+  },
+  "library": {
+    "appTitle": "Lens",
+    "showSubtitle": true,
+    "searchBarHeightDp": 44,
+    "searchBarCornerRadiusDp": 22,
+    "searchPlaceholder": "Buscar por título, etiqueta o texto…",
+    "showSearchBar": true,
+    "showFolderChips": true,
+    "showImportFab": true,
+    "extendedScanFab": true,
+    "defaultViewMode": "grid_2",
+    "defaultSortOrder": "updated_desc",
+    "cardCornerRadiusDp": 16,
+    "cardAspectRatio": 0.78,
+    "gridSpacingDp": 10,
+    "showDriveSyncBadge": true,
+    "showCaptureModeLabel": true,
+    "emptyTitle": "Tu biblioteca está vacía",
+    "emptySubtitle": "Escanea apuntes, boletas o pizarras 100% local, sin anuncios ni marcas de agua."
+  },
+  "camera": {
+    "quadStrokeHex": "#2DD4BF",
+    "quadFillHex": "#3314B8A6",
+    "cropHandleHex": "#2DD4BF",
+    "focusRingHex": "#FACC15"
+  },
+  "animations": {
+    "enabled": true,
+    "durationScale": 1.0,
+    "listItemAnimations": true,
+    "selectionScaleEffect": true
+  }
+}

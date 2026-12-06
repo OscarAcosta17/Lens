@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oscar.lens.BuildConfig
+import com.oscar.lens.core.config.UiConfigCodec
 import com.oscar.lens.core.sync.DriveAuthManager
 import com.oscar.lens.core.sync.DriveAuthOutcome
 import com.oscar.lens.core.sync.DriveConsentResult
@@ -16,14 +17,18 @@ import com.oscar.lens.core.updater.GitHubUpdater
 import com.oscar.lens.core.updater.ReleaseAsset
 import com.oscar.lens.core.updater.ReleaseInfo
 import com.oscar.lens.core.updater.UpdateCheckResult
+import com.oscar.lens.data.config.UiConfigRepository
+import com.oscar.lens.data.config.UiConfigSyncResult
 import com.oscar.lens.data.preferences.LensPreferences
 import com.oscar.lens.data.preferences.UserSettings
 import com.oscar.lens.data.repository.DocumentRepository
+import com.oscar.lens.domain.model.RemoteUiConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -49,6 +54,7 @@ data class SettingsScreenExtras(
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val statusMessage: String? = null,
     val pendingDriveConsent: PendingIntent? = null,
+    val isSyncingUiConfig: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -56,10 +62,17 @@ class SettingsViewModel(
     private val preferences: LensPreferences,
     private val repository: DocumentRepository,
     private val syncScheduler: DriveSyncScheduler,
+    private val uiConfigRepository: UiConfigRepository? = null,
 ) : ViewModel() {
 
     val settings: StateFlow<UserSettings> = preferences.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
+
+    val uiConfig: StateFlow<RemoteUiConfig> = uiConfigRepository?.effectiveConfig
+        ?: MutableStateFlow(RemoteUiConfig()).asStateFlow()
+
+    val hasLocalUiOverride: StateFlow<Boolean> = uiConfigRepository?.hasLocalOverride
+        ?: MutableStateFlow(false).asStateFlow()
 
     private val _extras = MutableStateFlow(SettingsScreenExtras())
     val extras: StateFlow<SettingsScreenExtras> = _extras.asStateFlow()
@@ -78,6 +91,47 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferences.setCheckUpdatesOnLaunch(enabled)
         }
+    }
+
+    fun setRemoteUiSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setRemoteUiSyncEnabled(enabled)
+        }
+    }
+
+    fun syncRemoteUiNow() {
+        val repo = uiConfigRepository ?: return
+        if (_extras.value.isSyncingUiConfig) return
+        viewModelScope.launch {
+            _extras.update { it.copy(isSyncingUiConfig = true) }
+            val msg = when (val result = repo.syncIfStale(force = true)) {
+                UiConfigSyncResult.Updated -> "Diseño actualizado desde GitHub"
+                UiConfigSyncResult.UpToDate,
+                UiConfigSyncResult.Skipped, -> "El diseño ya está al día"
+                is UiConfigSyncResult.Error -> result.message
+            }
+            _extras.update { it.copy(isSyncingUiConfig = false, statusMessage = msg) }
+        }
+    }
+
+    fun updateLocalUiConfig(transform: (RemoteUiConfig) -> RemoteUiConfig) {
+        val repo = uiConfigRepository ?: return
+        val updated = transform(uiConfig.value)
+        viewModelScope.launch {
+            repo.saveLocalOverride(updated)
+        }
+    }
+
+    fun resetLocalUiOverride() {
+        val repo = uiConfigRepository ?: return
+        viewModelScope.launch {
+            repo.clearLocalOverride()
+            _extras.update { it.copy(statusMessage = "Diseño restablecido al perfil remoto") }
+        }
+    }
+
+    fun exportUiConfigJson(): String {
+        return uiConfigRepository?.exportCurrentJson() ?: UiConfigCodec.encode(uiConfig.value)
     }
 
     fun setDriveAutoSync(enabled: Boolean) {
